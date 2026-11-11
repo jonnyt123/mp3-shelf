@@ -1,12 +1,12 @@
 name: iOS Xcode Build
 on:
   workflow_dispatch:
-    inputs:
-      verify_legacy_backup:
-        description: 'Also verify compatibility with historical web backups (requires Node)'
-        type: boolean
-        required: false
-        default: false
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main, feat/native-xcode-consolidation]
+permissions:
+  contents: read
 # A new UI revision supersedes older screenshot runs for this PR.
 # Prevent multiple macOS Simulator boots competing for runner resources.
 concurrency:
@@ -51,17 +51,6 @@ jobs:
       - name: Cross-platform archive round-trip regression tests
         run: |
           swiftc ios/MP3Shelf/Models/MusicModels.swift ios/MP3Shelf/Services/PortableShelfArchive.swift ios/Tests/PortableShelfArchiveTests.swift -o /tmp/mp3shelf-archive && /tmp/mp3shelf-archive
-      - uses: actions/setup-node@v4
-        if: ${{ inputs.verify_legacy_backup }}
-        with:
-          node-version: '22'
-          cache: 'npm'
-      - name: Browser portable-backup interoperability and TypeScript checks
-        if: ${{ inputs.verify_legacy_backup }}
-        run: |
-          npm ci
-          npm run test -- src/lib/backup.test.ts
-          npm run typecheck
       - name: Install and launch iPhone Simulator app
         timeout-minutes: 18
         run: |
