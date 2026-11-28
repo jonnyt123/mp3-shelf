@@ -1536,7 +1536,10 @@ struct PlaybackQueueSheet: View {
                         retryFeedback = nil
                     }
                     focusedQueueTrackID = nil
-                    playbackFailureFocused = true
+                    // An active alert owns VoiceOver focus until dismissal.
+                    if !queueChangedAlert && !searchChangedAlert {
+                        playbackFailureFocused = true
+                    }
                 } else {
                     // A cleared error is not necessarily audible playback.
                     // Keep retry state until playback starts, the user
