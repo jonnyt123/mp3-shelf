@@ -1,0 +1,48 @@
+{
+  "kind": "edit",
+  "lane": "playback",
+  "parent": "d3a35752972ed2b02144e03abf5791fe73d3a921",
+  "message": "Keep Repeat All shuffle previews consistent with actual next-cycle playback",
+  "edits": [
+    {
+      "path": "ios/MP3Shelf/Models/PlaybackOrder.swift",
+      "before": "    private var playHistory: [UUID] = []",
+      "after": "    private var playHistory: [UUID] = []\n    private var nextCycleOrder: [UUID] = []"
+    },
+    {
+      "path": "ios/MP3Shelf/Models/PlaybackOrder.swift",
+      "before": "        remainingShuffle = shuffled ? queueIDs.filter { $0 != current }.shuffled() : []",
+      "after": "        remainingShuffle = shuffled ? queueIDs.filter { $0 != current }.shuffled() : []\n        nextCycleOrder = queueIDs.shuffled()"
+    },
+    {
+      "path": "ios/MP3Shelf/Models/PlaybackOrder.swift",
+      "before": "        if !queueIDs.contains(id) { queueIDs.append(id) }",
+      "after": "        if !queueIDs.contains(id) {\n            queueIDs.append(id)\n            nextCycleOrder.append(id)\n        }"
+    },
+    {
+      "path": "ios/MP3Shelf/Models/PlaybackOrder.swift",
+      "before": "        remainingShuffle = enabled ? playableIDs.filter { $0 != currentID }.shuffled() : []",
+      "after": "        remainingShuffle = enabled ? playableIDs.filter { $0 != currentID }.shuffled() : []\n        nextCycleOrder = playableIDs.shuffled()"
+    },
+    {
+      "path": "ios/MP3Shelf/Models/PlaybackOrder.swift",
+      "before": "                remainingShuffle = playableIDs.filter { $0 != currentID }.shuffled()",
+      "after": "                remainingShuffle = nextCycleCandidates(excluding: currentID)\n                nextCycleOrder = playableIDs.shuffled()"
+    },
+    {
+      "path": "ios/MP3Shelf/Models/PlaybackOrder.swift",
+      "before": "    func upcomingIDs(limit: Int, loop: PlaybackLoopMode) -> [UUID] {",
+      "after": "    private func nextCycleCandidates(excluding current: UUID) -> [UUID] {\n        let eligible = playableIDs.filter { $0 != current }\n        let allowed = Set(eligible)\n        let ordered = nextCycleOrder.filter { allowed.contains($0) }\n        let included = Set(ordered)\n        return ordered + eligible.filter { !included.contains($0) }\n    }\n\n    func upcomingIDs(limit: Int, loop: PlaybackLoopMode) -> [UUID] {"
+    },
+    {
+      "path": "ios/MP3Shelf/Models/PlaybackOrder.swift",
+      "before": "                // The exact order is selected when advancement occurs; expose\n                // surviving candidates instead of an incorrectly empty queue.\n                return Array(playableIDs.filter { $0 != currentID }.prefix(limit))",
+      "after": "                return Array(nextCycleCandidates(excluding: currentID).prefix(limit))"
+    },
+    {
+      "path": "ios/Tests/PlaybackOrderTests.swift",
+      "before": "        print(\"PASS PlaybackOrder:",
+      "after": "        // Repeat All must preview the exact next shuffled cycle, not source order.\n        order.reset(queue: songs, current: songs[0], shuffled: true)\n        for _ in 1..<songs.count { _ = order.next(automatic: true, loop: .off) }\n        let boundary = order.currentID!\n        let removed = songs.first { $0 != boundary }!\n        order.retainAvailable(Set(songs.filter { $0 != removed }))\n        let preview = order.upcomingIDs(limit: 10, loop: .all)\n        assert(preview.count == songs.count - 2)\n        assert(!preview.contains(boundary) && !preview.contains(removed))\n        assert(order.upcomingIDs(limit: 10, loop: .off).isEmpty)\n        for expected in preview {\n            assert(order.next(automatic: true, loop: .all) == expected)\n        }\n        assert(order.next(automatic: true, loop: .off) == nil)\n\n        print(\"PASS PlaybackOrder:"
+    }
+  ]
+}
