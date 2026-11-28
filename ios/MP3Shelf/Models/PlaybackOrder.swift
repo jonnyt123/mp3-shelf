@@ -127,6 +127,9 @@ struct PlaybackOrder {
     mutating func previous(loop: PlaybackLoopMode) -> UUID? {
         guard let currentID, !queueIDs.isEmpty else { return nil }
         if isShuffled {
+            // Catalog pruning or explicit selection can leave the current
+            // recording at the top of history. Skip self-Back entries.
+            while playHistory.last == currentID { playHistory.removeLast() }
             guard let previousID = playHistory.popLast() else {
                 guard unavailableAnchor == currentID else { return currentID }
                 guard let survivor = remainingShuffle.first ?? playableIDs.first else { return nil }
