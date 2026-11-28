@@ -1,0 +1,7 @@
+{
+  "kind": "compose",
+  "lane": "integration",
+  "sourceLane": "product",
+  "source": "4f7ef8dd6d8c53eb05cf74a53ec7f04f7390be57",
+  "message": "Compose embedded Unicode metadata preservation before playlist header optimization"
+}
