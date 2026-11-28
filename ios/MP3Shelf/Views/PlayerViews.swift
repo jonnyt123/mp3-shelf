@@ -1457,6 +1457,11 @@ struct PlaybackQueueSheet: View {
                 focusedQueueTrackID = nil
                 emptyQueueFocused = false
                 noMatchesFocused = false
+                guard !queueChangedAlert else { return }
+                if let error = playback.playbackError, !error.isEmpty {
+                    playbackFailureFocused = true
+                    return
+                }
                 let current = playback.queuedTracks
                 // The actual empty queue is rendered even during search debounce.
                 guard current.isEmpty || !queueSearchIsUpdating else { return }
@@ -1482,6 +1487,14 @@ struct PlaybackQueueSheet: View {
                 let surviving = playback.queuedTracks
                 pendingQueueFocusID = nil
                 pendingEmptyQueueFocus = false
+                guard !searchChangedAlert else { return }
+                if let error = playback.playbackError, !error.isEmpty {
+                    focusedQueueTrackID = nil
+                    emptyQueueFocused = false
+                    noMatchesFocused = false
+                    playbackFailureFocused = true
+                    return
+                }
                 let query = queueSearchText.trimmingCharacters(in: .whitespacesAndNewlines)
                 focusedQueueTrackID = queueSearchIsUpdating ? nil : surviving.first(where: { matchesSearch($0, query: query) })?.id
                 // The empty-queue card takes precedence over search progress.
