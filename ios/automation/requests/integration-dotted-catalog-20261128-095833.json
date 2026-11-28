@@ -1,0 +1,7 @@
+{
+  "kind": "compose",
+  "lane": "integration",
+  "sourceLane": "downloads",
+  "source": "b7d7c02f888350e9eb4735b4993d3acd3b9cc487",
+  "message": "Integrate dotted catalog title preservation in recording edition matching"
+}
