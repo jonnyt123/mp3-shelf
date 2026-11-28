@@ -149,6 +149,9 @@ enum PlaylistCSVTests {
         let bom = "\u{FEFF}Track Name,Artist Name\nExample,Someone\n"
         let bomRows = try PlaylistCSV.parse(Data(bom.utf8))
         check(bomRows.count == 1, "UTF-8 BOM")
+        let embeddedBOM = "\u{FEFF}Title,Artist\nA\u{FEFF}B,Band\n"
+        let embeddedRows = try PlaylistCSV.parse(Data(embeddedBOM.utf8))
+        check(embeddedRows.first?.title == "A\u{FEFF}B", "only the leading BOM is removed; embedded metadata survives")
         let missingEntry = PlaylistWish(title: "Missing", artist: "Artist", album: "Album", spotifyURL: nil, durationSeconds: 180)
         var originalPlaylist = MusicPlaylist(name: "Original")
         originalPlaylist.trackIDs = [owned.id, owned.id]
