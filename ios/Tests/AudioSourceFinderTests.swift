@@ -322,25 +322,22 @@ enum AudioSourceFinderTests {
           {"identifier":"same-recording","title":"The Song","creator":"The Artist"},
           {"identifier":"same-recording","title":"The Song (Live)","creator":"The Artist"},
           {"identifier":"other-recording","title":"The Song","creator":"The Artist"}]}}
-        """#.data(using: .utf8)!
+        """#
         let conflictingIndex = try JSONDecoder().decode(
-            AudioSourceFinder.SearchResponse.self, from: duplicateIndex)
+            AudioSourceFinder.SearchResponse.self, from: Data(duplicateIndex.utf8))
         verify(!AudioSourceFinder.archiveSearchRowsComplete(conflictingIndex.response),
                "contradictory duplicate Archive identifiers cannot prove a unique recording")
         let consistentIndex = duplicateIndex.replacingOccurrences(
             of: "The Song (Live)", with: "The Song")
         let consistentRows = try JSONDecoder().decode(
-            AudioSourceFinder.SearchResponse.self, from: consistentIndex)
+            AudioSourceFinder.SearchResponse.self, from: Data(consistentIndex.utf8))
         verify(AudioSourceFinder.archiveSearchRowsComplete(consistentRows.response),
                "identical duplicate Archive identifiers remain eligible for bounded inspection")
         let differentArtist = duplicateIndex.replacingOccurrences(
-            of: "The Song (Live)", with: "The Song").replacingOccurrences(
-            of: #""title":"The Song","creator":"The Artist"},
-          {"identifier":"other-recording""#,
-            with: #""title":"The Song","creator":"Other Artist"},
-          {"identifier":"other-recording""#)
+            of: #""title":"The Song (Live)","creator":"The Artist""#,
+            with: #""title":"The Song","creator":"Other Artist""#)
         let conflictingCreator = try JSONDecoder().decode(
-            AudioSourceFinder.SearchResponse.self, from: differentArtist)
+            AudioSourceFinder.SearchResponse.self, from: Data(differentArtist.utf8))
         verify(!AudioSourceFinder.archiveSearchRowsComplete(conflictingCreator.response),
                "duplicate Archive identifiers with conflicting creators fail closed")
         // An index may reuse one identifier for two dated masters. The
@@ -502,6 +499,22 @@ enum AudioSourceFinderTests {
             with: #""@type":"AudioObject","name":"Another Song","contentUrl""#),
             pageURL: pageURL, wish: wish).isEmpty,
                "contradictory child audio metadata cannot borrow the parent song identity")
+        for childCredit in [#""byArtist":null"#, #""creator":{}"#,
+                            #""byArtist":{"name":"The Artist"},"creator":{"name":"Other Artist"}"#,
+                            #""byArtist":{"name":"Other Artist"},"creator":{"name":"The Artist"}"#] {
+            let conflictingCredit = structuredPage.replacingOccurrences(
+                of: #""@type":"AudioObject","contentUrl""#,
+                with: #""@type":"AudioObject","# + childCredit + #","contentUrl""#)
+            verify(AutomaticWebAudioFinder.matches(in: conflictingCredit,
+                pageURL: pageURL, wish: wish).isEmpty,
+                "explicit invalid or contradictory child credits cannot inherit parent identity")
+        }
+        let agreeingCredits = structuredPage.replacingOccurrences(
+            of: #""@type":"AudioObject","contentUrl""#,
+            with: #""@type":"AudioObject","byArtist":{"name":"The Artist"},"creator":{"name":"The Artist"},"contentUrl""#)
+        verify(!AutomaticWebAudioFinder.matches(in: agreeingCredits,
+            pageURL: pageURL, wish: wish).isEmpty,
+            "agreeing explicit child credits remain eligible")
         let liveWish = PlaylistWish(title: "The Song Live", artist: "The Artist",
                                     album: "The Album", spotifyURL: nil, durationSeconds: 212)
         let livePage = structuredPage.replacingOccurrences(of: #""name":"The Song""#,

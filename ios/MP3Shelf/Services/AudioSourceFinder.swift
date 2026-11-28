@@ -2405,7 +2405,7 @@ enum AutomaticWebAudioFinder {
                 if let array = node[key] as? [Any] { media.append(contentsOf: array) }
                 else if let object = node[key] { media.append(object) }
             }
-            for value in media {
+            mediaCandidate: for value in media {
                 guard let rawAudio = value as? [String: Any] else { continue }
                 let audio = resolved(rawAudio)
                 guard !types(audio).contains("videoobject"),
@@ -2414,10 +2414,14 @@ enum AutomaticWebAudioFinder {
                       let url = audio["contentUrl"] as? String else { continue }
                 if let title = audio["name"] as? String,
                    !AudioSourceFinder.exactMetadataMatch(title: title, creator: wish.artist, wish: wish) { continue }
-                let credits = names(audio["byArtist"] ?? audio["creator"])
-                if !credits.isEmpty && !credits.contains(where: {
-                    MusicMatching.key($0) == MusicMatching.key(wish.artist)
-                }) { continue }
+                for key in ["byArtist", "creator"] {
+                    if let rawCredit = audio[key] {
+                        let credits = names(rawCredit)
+                        guard !credits.isEmpty, credits.contains(where: {
+                            MusicMatching.key($0) == MusicMatching.key(wish.artist)
+                        }) else { continue mediaCandidate }
+                    }
+                }
                 add(url)
             }
         }
