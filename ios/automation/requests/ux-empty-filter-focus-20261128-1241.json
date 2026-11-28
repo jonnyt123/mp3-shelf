@@ -1,0 +1,13 @@
+{
+  "kind": "edit",
+  "lane": "ux",
+  "parent": "7d7d420059dacb2fbe1c11309afe1045420dafd7",
+  "message": "Restore VoiceOver focus when filtered queue becomes empty",
+  "edits": [
+    {
+      "path": "ios/MP3Shelf/Views/PlayerViews.swift",
+      "before": "                    if focusedRowWasRemoved {\n                        focusedQueueTrackID = nil\n                        emptyQueueFocused = true\n                    }\n                } else if let target = pendingQueueFocusID {",
+      "after": "                    if focusedRowWasRemoved || noMatchesFocused {\n                        focusedQueueTrackID = nil\n                        noMatchesFocused = false\n                        emptyQueueFocused = true\n                    }\n                } else if let target = pendingQueueFocusID {"
+    }
+  ]
+}
