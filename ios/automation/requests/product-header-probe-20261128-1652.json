@@ -1,0 +1,43 @@
+{
+  "kind": "edit",
+  "lane": "product",
+  "parent": "4f7ef8dd6d8c53eb05cf74a53ec7f04f7390be57",
+  "message": "Stop playlist delimiter probes after the first logical header",
+  "edits": [
+    {
+      "path": "ios/MP3Shelf/Services/PlaylistCSV.swift",
+      "before": "        let commaHeader = parseRows(text, delimiter: \",\").first { row in\n            row.contains { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }\n        } ?? []\n        let tabHeader = parseRows(text, delimiter: \"\\t\").first { row in\n            row.contains { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }\n        } ?? []",
+      "after": "        let commaHeader = parseRows(text, delimiter: \",\", headerOnly: true).first ?? []\n        let tabHeader = parseRows(text, delimiter: \"\\t\", headerOnly: true).first ?? []"
+    },
+    {
+      "path": "ios/MP3Shelf/Services/PlaylistCSV.swift",
+      "before": "    static func parseRows(_ text: String, delimiter: Character) -> [[String]] {",
+      "after": "    static func parseRows(_ text: String, delimiter: Character, headerOnly: Bool = false) -> [[String]] {"
+    },
+    {
+      "path": "ios/MP3Shelf/Services/PlaylistCSV.swift",
+      "before": "        let characters = Array(text)\n        var index = 0\n        while index < characters.count {\n            let char = characters[index]",
+      "after": "        var characters = text.makeIterator()\n        var next = characters.next()\n        while let char = next {\n            next = characters.next()"
+    },
+    {
+      "path": "ios/MP3Shelf/Services/PlaylistCSV.swift",
+      "before": "                if quoted && index + 1 < characters.count && characters[index + 1] == \"\\\"\" {\n                    field.append(\"\\\"\")\n                    index += 1",
+      "after": "                if quoted && next == \"\\\"\" {\n                    field.append(\"\\\"\")\n                    next = characters.next()"
+    },
+    {
+      "path": "ios/MP3Shelf/Services/PlaylistCSV.swift",
+      "before": "                if char == \"\\r\" && index + 1 < characters.count && characters[index + 1] == \"\\n\" { index += 1 }\n                row.append(field)\n                rows.append(row)",
+      "after": "                if char == \"\\r\" && next == \"\\n\" { next = characters.next() }\n                row.append(field)\n                if headerOnly {\n                    if row.contains(where: { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }) { return [row] }\n                } else {\n                    rows.append(row)\n                }"
+    },
+    {
+      "path": "ios/MP3Shelf/Services/PlaylistCSV.swift",
+      "before": "            index += 1\n        }\n        if !field.isEmpty || !row.isEmpty {\n            row.append(field)\n            rows.append(row)\n        }\n        return rows",
+      "after": "        }\n        if !field.isEmpty || !row.isEmpty {\n            row.append(field)\n            if !headerOnly || row.contains(where: { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }) {\n                rows.append(row)\n            }\n        }\n        return rows"
+    },
+    {
+      "path": "ios/Tests/PlaylistCSVTests.swift",
+      "before": "        let multilines = ",
+      "after": "        let headerProbe = \"\\r\\n\\t\\r\\n\\\"Track\\nName\\\"\\tArtist\\r\\nSong\\tBand\\r\\n\"\n        check(PlaylistCSV.parseRows(headerProbe, delimiter: \"\\t\", headerOnly: true) == [[\"Track\\nName\", \"Artist\"]],\n              \"header probe skips blank rows and stops after the first logical header\")\n        let headerOnlyEOF = PlaylistCSV.parseRows(\"Title,Artist\", delimiter: \",\", headerOnly: true)\n        check(headerOnlyEOF == [[\"Title\", \"Artist\"]], \"header probe handles EOF without newline\")\n        let largeCSV = \"Title,Artist\\n\" + String(repeating: \"Song,Band\\n\", count: 5000)\n        let largeWishes = try PlaylistCSV.parse(Data(largeCSV.utf8))\n        check(largeWishes.count == 5000 && largeWishes.last?.title == \"Song\", \"large imports retain every duplicate\")\n        let multilines = "
+    }
+  ]
+}
