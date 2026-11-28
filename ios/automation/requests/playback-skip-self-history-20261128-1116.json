@@ -1,0 +1,18 @@
+{
+  "kind": "edit",
+  "lane": "playback",
+  "parent": "c428310f560985218101219778c1a10cbf2ef598",
+  "message": "Skip self-referential shuffle history after catalog pruning",
+  "edits": [
+    {
+      "path": "ios/MP3Shelf/Models/PlaybackOrder.swift",
+      "before": "        if isShuffled {\n            guard let previousID = playHistory.popLast() else {",
+      "after": "        if isShuffled {\n            // Catalog pruning or explicit selection can leave the current\n            // recording at the top of history. Skip self-Back entries.\n            while playHistory.last == currentID { playHistory.removeLast() }\n            guard let previousID = playHistory.popLast() else {"
+    },
+    {
+      "path": "ios/Tests/PlaybackOrderTests.swift",
+      "before": "        // Back without history during deleted-anchor recovery follows the pending queue.",
+      "after": "        // Pruning intervening history must not make Back select the current song.\n        order.reset(queue: Array(songs.prefix(3)), current: songs[0], shuffled: true)\n        order.select(songs[1])\n        order.select(songs[2])\n        order.select(songs[1])\n        order.retainAvailable(Set([songs[0], songs[1]]))\n        assert(order.previous(loop: .off) == songs[0])\n        assert(order.next(automatic: true, loop: .off) == songs[1])\n\n        // Back without history during deleted-anchor recovery follows the pending queue."
+    }
+  ]
+}
