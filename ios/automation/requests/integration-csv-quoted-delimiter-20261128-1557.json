@@ -1,0 +1,7 @@
+{
+  "kind": "compose",
+  "lane": "integration",
+  "sourceLane": "product",
+  "source": "07fc9ace7c676ab6594ae0f1af028bf59e817495",
+  "message": "Integrate quote-aware playlist delimiter detection and duplicate-order regression"
+}
