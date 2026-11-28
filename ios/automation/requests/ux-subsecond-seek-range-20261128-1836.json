@@ -1,0 +1,18 @@
+{
+  "kind": "edit",
+  "lane": "ux",
+  "parent": "873156df64172c14f5c9cb07690c7e14bb1ae7ce",
+  "message": "Fix Now Playing slider range for subsecond recordings",
+  "edits": [
+    {
+      "path": "ios/MP3Shelf/Views/PlayerViews.swift",
+      "before": "min(displayedTime, max(seekableDuration, 1))",
+      "after": "min(displayedTime, seekableDuration > 0 ? seekableDuration : 1)"
+    },
+    {
+      "path": "ios/MP3Shelf/Views/PlayerViews.swift",
+      "before": "), in: 0...max(seekableDuration, 1), onEditingChanged: { editing in",
+      "after": "), in: 0...(seekableDuration > 0 ? seekableDuration : 1), onEditingChanged: { editing in"
+    }
+  ]
+}
