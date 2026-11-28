@@ -20,7 +20,8 @@ enum PlaylistCSV {
             ?? String(data: data, encoding: .isoLatin1) else {
             throw PlaylistCSVError.unreadable
         }
-        let text = raw.replacingOccurrences(of: "\u{FEFF}", with: "")
+        // Strip only the file-leading byte order mark; preserve embedded metadata.
+        let text = raw.hasPrefix("\u{FEFF}") ? String(raw.dropFirst()) : raw
         // Count parsed header fields, not separators inside quoted labels.
         let commaHeader = parseRows(text, delimiter: ",").first { row in
             row.contains { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
