@@ -1,0 +1,7 @@
+{
+  "kind": "compose",
+  "lane": "integration",
+  "sourceLane": "product",
+  "source": "9af68b6e2b5f977e7dd8467493f944b63ab6b087",
+  "message": "Compose bounded playlist header parsing and large-import regression"
+}
