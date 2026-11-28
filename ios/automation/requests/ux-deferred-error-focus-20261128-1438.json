@@ -1,0 +1,18 @@
+{
+  "kind": "edit",
+  "lane": "ux",
+  "parent": "3056898c58bffedb4c18c3cc46e04ec4172cf249",
+  "message": "Restore VoiceOver focus to playback failure after queue alerts dismiss",
+  "edits": [
+    {
+      "path": "ios/MP3Shelf/Views/PlayerViews.swift",
+      "before": "                let current = playback.queuedTracks\n                // The actual empty queue is rendered even during search debounce.",
+      "after": "                guard !queueChangedAlert else { return }\n                if let error = playback.playbackError, !error.isEmpty {\n                    playbackFailureFocused = true\n                    return\n                }\n                let current = playback.queuedTracks\n                // The actual empty queue is rendered even during search debounce."
+    },
+    {
+      "path": "ios/MP3Shelf/Views/PlayerViews.swift",
+      "before": "                pendingEmptyQueueFocus = false\n                let query = queueSearchText.trimmingCharacters(in: .whitespacesAndNewlines)\n                focusedQueueTrackID = queueSearchIsUpdating ? nil : surviving.first(where: { matchesSearch($0, query: query) })?.id",
+      "after": "                pendingEmptyQueueFocus = false\n                guard !searchChangedAlert else { return }\n                if let error = playback.playbackError, !error.isEmpty {\n                    focusedQueueTrackID = nil\n                    emptyQueueFocused = false\n                    noMatchesFocused = false\n                    playbackFailureFocused = true\n                    return\n                }\n                let query = queueSearchText.trimmingCharacters(in: .whitespacesAndNewlines)\n                focusedQueueTrackID = queueSearchIsUpdating ? nil : surviving.first(where: { matchesSearch($0, query: query) })?.id"
+    }
+  ]
+}
