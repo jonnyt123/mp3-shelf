@@ -1387,7 +1387,7 @@ struct PlaybackQueueSheet: View {
                 // Search results are intentionally hidden during debounce.
                 // Do not treat that temporary absence as an emptied queue or
                 // move VoiceOver to a no-results state that is not rendered.
-                if queueSearchIsUpdating {
+                if queueSearchIsUpdating && !currentIDs.isEmpty {
                     pendingQueueFocusID = nil
                     pendingEmptyQueueFocus = false
                     focusedQueueTrackID = nil
