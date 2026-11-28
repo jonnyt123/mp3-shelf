@@ -1,0 +1,18 @@
+{
+  "kind": "edit",
+  "lane": "playback",
+  "parent": "56a81ae0633d399d8f1d6071b13eed80929cd1b7",
+  "message": "Preserve immediate forward target after shuffled Back",
+  "edits": [
+    {
+      "path": "ios/MP3Shelf/Models/PlaybackOrder.swift",
+      "before": "            if !remainingShuffle.contains(currentID) {\n                if unavailableAnchor != currentID { remainingShuffle.insert(currentID, at: 0) }\n            }",
+      "after": "            if unavailableAnchor != currentID {\n                // Back must make the departed recording the immediate forward target,\n                // even if a previous Back already placed it in the pending cycle.\n                remainingShuffle.removeAll { $0 == currentID }\n                remainingShuffle.insert(currentID, at: 0)\n            }"
+    },
+    {
+      "path": "ios/Tests/PlaybackOrderTests.swift",
+      "before": "        // Pruning intervening history must not make Back select the current song.",
+      "after": "        // Repeated explicit selections and Back must preserve immediate forward order.\n        order.reset(queue: Array(songs.prefix(4)), current: songs[0], shuffled: true)\n        order.select(songs[1])\n        order.select(songs[2])\n        assert(order.previous(loop: .off) == songs[1])\n        assert(order.previous(loop: .off) == songs[0])\n        assert(order.upcomingIDs(limit: 2, loop: .off) == [songs[1], songs[2]])\n        assert(order.next(automatic: true, loop: .off) == songs[1])\n        assert(order.next(automatic: true, loop: .off) == songs[2])\n\n        // Pruning intervening history must not make Back select the current song."
+    }
+  ]
+}
