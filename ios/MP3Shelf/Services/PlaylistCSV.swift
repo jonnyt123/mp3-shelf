@@ -23,12 +23,8 @@ enum PlaylistCSV {
         // Strip only the file-leading byte order mark; preserve embedded metadata.
         let text = raw.hasPrefix("\u{FEFF}") ? String(raw.dropFirst()) : raw
         // Count parsed header fields, not separators inside quoted labels.
-        let commaHeader = parseRows(text, delimiter: ",").first { row in
-            row.contains { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
-        } ?? []
-        let tabHeader = parseRows(text, delimiter: "\t").first { row in
-            row.contains { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
-        } ?? []
+        let commaHeader = parseRows(text, delimiter: ",", headerOnly: true).first ?? []
+        let tabHeader = parseRows(text, delimiter: "\t", headerOnly: true).first ?? []
         let delimiter: Character = tabHeader.count > commaHeader.count ? "\t" : ","
         let rows = parseRows(text, delimiter: delimiter).filter { $0.contains(where: { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }) }
         guard let header = rows.first else { throw PlaylistCSVError.empty }
@@ -91,37 +87,42 @@ enum PlaylistCSV {
         return items
     }
 
-    static func parseRows(_ text: String, delimiter: Character) -> [[String]] {
+    static func parseRows(_ text: String, delimiter: Character, headerOnly: Bool = false) -> [[String]] {
         var rows: [[String]] = []
         var row: [String] = []
         var field = ""
         var quoted = false
-        let characters = Array(text)
-        var index = 0
-        while index < characters.count {
-            let char = characters[index]
+        var characters = text.makeIterator()
+        var next = characters.next()
+        while let char = next {
+            next = characters.next()
             if char == "\"" {
-                if quoted && index + 1 < characters.count && characters[index + 1] == "\"" {
+                if quoted && next == "\"" {
                     field.append("\"")
-                    index += 1
+                    next = characters.next()
                 } else { quoted.toggle() }
             } else if char == delimiter && !quoted {
                 row.append(field)
                 field = ""
             } else if (char == "\n" || char == "\r" || char == "\r\n") && !quoted {
-                if char == "\r" && index + 1 < characters.count && characters[index + 1] == "\n" { index += 1 }
+                if char == "\r" && next == "\n" { next = characters.next() }
                 row.append(field)
-                rows.append(row)
+                if headerOnly {
+                    if row.contains(where: { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }) { return [row] }
+                } else {
+                    rows.append(row)
+                }
                 row = []
                 field = ""
             } else {
                 field.append(char)
             }
-            index += 1
         }
         if !field.isEmpty || !row.isEmpty {
             row.append(field)
-            rows.append(row)
+            if !headerOnly || row.contains(where: { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }) {
+                rows.append(row)
+            }
         }
         return rows
     }

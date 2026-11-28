@@ -143,6 +143,14 @@ enum PlaylistCSVTests {
         check(MusicMatching.matchingTrack(for: wishes[0], in: []) == nil, "never claim an unowned song matched")
         let ambiguous = MusicTrack(title: owned.title, artist: owned.artist, album: owned.album, fileName: "2.mp3", originalFileName: "2.mp3", duration: 12)
         check(MusicMatching.matchingTrack(for: wishes[0], in: [owned, ambiguous]) == nil, "ambiguous recordings stay unmatched")
+        let headerProbe = "\r\n\t\r\n\"Track\nName\"\tArtist\r\nSong\tBand\r\n"
+        check(PlaylistCSV.parseRows(headerProbe, delimiter: "\t", headerOnly: true) == [["Track\nName", "Artist"]],
+              "header probe skips blank rows and stops after the first logical header")
+        let headerOnlyEOF = PlaylistCSV.parseRows("Title,Artist", delimiter: ",", headerOnly: true)
+        check(headerOnlyEOF == [["Title", "Artist"]], "header probe handles EOF without newline")
+        let largeCSV = "Title,Artist\n" + String(repeating: "Song,Band\n", count: 5000)
+        let largeWishes = try PlaylistCSV.parse(Data(largeCSV.utf8))
+        check(largeWishes.count == 5000 && largeWishes.last?.title == "Song", "large imports retain every duplicate")
         let multilines = "Track Name,Artist Name\r\n\"A\nB\",Singer\r\n"
         let multilineRows = try PlaylistCSV.parse(Data(multilines.utf8))
         check(multilineRows.first?.title == "A\nB", "quoted multiline field")
