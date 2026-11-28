@@ -1,0 +1,18 @@
+{
+  "kind": "edit",
+  "lane": "product",
+  "parent": "07fc9ace7c676ab6594ae0f1af028bf59e817495",
+  "message": "Preserve embedded Unicode metadata in playlist CSV imports",
+  "edits": [
+    {
+      "path": "ios/MP3Shelf/Services/PlaylistCSV.swift",
+      "before": "        let text = raw.replacingOccurrences(of: \"\\u{FEFF}\", with: \"\")",
+      "after": "        // Strip only the file-leading byte order mark; preserve embedded metadata.\n        let text = raw.hasPrefix(\"\\u{FEFF}\") ? String(raw.dropFirst()) : raw"
+    },
+    {
+      "path": "ios/Tests/PlaylistCSVTests.swift",
+      "before": "        check(bomRows.count == 1, \"UTF-8 BOM\")",
+      "after": "        check(bomRows.count == 1, \"UTF-8 BOM\")\n        let embeddedBOM = \"\\u{FEFF}Title,Artist\\nA\\u{FEFF}B,Band\\n\"\n        let embeddedRows = try PlaylistCSV.parse(Data(embeddedBOM.utf8))\n        check(embeddedRows.first?.title == \"A\\u{FEFF}B\", \"only the leading BOM is removed; embedded metadata survives\")"
+    }
+  ]
+}
