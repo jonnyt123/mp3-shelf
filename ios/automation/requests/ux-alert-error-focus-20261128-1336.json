@@ -1,0 +1,13 @@
+{
+  "kind": "edit",
+  "lane": "ux",
+  "parent": "b39ce9b3e6f96c8c6c26e8c1577b3352380fd675",
+  "message": "Prevent queue playback errors from stealing VoiceOver focus behind alerts",
+  "edits": [
+    {
+      "path": "ios/MP3Shelf/Views/PlayerViews.swift",
+      "before": "                    focusedQueueTrackID = nil\n                    playbackFailureFocused = true\n                } else {",
+      "after": "                    focusedQueueTrackID = nil\n                    // An active alert owns VoiceOver focus until dismissal.\n                    if !queueChangedAlert && !searchChangedAlert {\n                        playbackFailureFocused = true\n                    }\n                } else {"
+    }
+  ]
+}
