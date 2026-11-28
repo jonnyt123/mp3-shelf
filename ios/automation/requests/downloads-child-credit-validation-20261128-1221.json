@@ -1,0 +1,23 @@
+{
+  "kind": "edit",
+  "lane": "downloads",
+  "parent": "b7d7c02f888350e9eb4735b4993d3acd3b9cc487",
+  "message": "Reject invalid or contradictory structured child artist credits",
+  "edits": [
+    {
+      "path": "ios/MP3Shelf/Services/AudioSourceFinder.swift",
+      "before": "            for value in media {",
+      "after": "            mediaCandidate: for value in media {"
+    },
+    {
+      "path": "ios/MP3Shelf/Services/AudioSourceFinder.swift",
+      "before": "                let credits = names(audio[\"byArtist\"] ?? audio[\"creator\"])\n                if !credits.isEmpty && !credits.contains(where: {\n                    MusicMatching.key($0) == MusicMatching.key(wish.artist)\n                }) { continue }",
+      "after": "                for key in [\"byArtist\", \"creator\"] {\n                    if let rawCredit = audio[key] {\n                        let credits = names(rawCredit)\n                        guard !credits.isEmpty, credits.contains(where: {\n                            MusicMatching.key($0) == MusicMatching.key(wish.artist)\n                        }) else { continue mediaCandidate }\n                    }\n                }"
+    },
+    {
+      "path": "ios/Tests/AudioSourceFinderTests.swift",
+      "before": "        let liveWish = PlaylistWish(title: \"The Song Live\", artist: \"The Artist\",",
+      "after": "        for childCredit in [#\"\"byArtist\":null\"#, #\"\"creator\":{}\"#,\n                            #\"\"byArtist\":{\"name\":\"The Artist\"},\"creator\":{\"name\":\"Other Artist\"}\"#] {\n            let conflictingCredit = structuredPage.replacingOccurrences(\n                of: #\"\"@type\":\"AudioObject\",\"contentUrl\"\"#,\n                with: #\"\"@type\":\"AudioObject\",\"# + childCredit + #\",\"contentUrl\"\"#)\n            verify(AutomaticWebAudioFinder.matches(in: conflictingCredit,\n                pageURL: pageURL, wish: wish).isEmpty,\n                \"explicit invalid or contradictory child credits cannot inherit parent identity\")\n        }\n        let liveWish = PlaylistWish(title: \"The Song Live\", artist: \"The Artist\","
+    }
+  ]
+}
