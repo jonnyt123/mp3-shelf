@@ -1,0 +1,7 @@
+{
+  "kind": "compose",
+  "lane": "integration",
+  "sourceLane": "playback",
+  "source": "75f745af8d2ef0fe3e39b5e6f48fe4bca5f26769",
+  "message": "Compose final-survivor queue removal recovery and regression"
+}
