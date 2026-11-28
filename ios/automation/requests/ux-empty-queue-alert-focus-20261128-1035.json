@@ -1,0 +1,18 @@
+{
+  "kind": "edit",
+  "lane": "ux",
+  "parent": "02466eff4786e81d8012c41141a8d3a317c25bcb",
+  "message": "Restore VoiceOver focus to genuinely empty queue after alerts during search",
+  "edits": [
+    {
+      "path": "ios/MP3Shelf/Views/PlayerViews.swift",
+      "before": "                guard !queueSearchIsUpdating else { return }\n                let current = playback.queuedTracks\n                let query = queueSearchText.trimmingCharacters(in: .whitespacesAndNewlines)",
+      "after": "                let current = playback.queuedTracks\n                // The actual empty queue is rendered even during search debounce.\n                guard current.isEmpty || !queueSearchIsUpdating else { return }\n                let query = queueSearchText.trimmingCharacters(in: .whitespacesAndNewlines)"
+    },
+    {
+      "path": "ios/MP3Shelf/Views/PlayerViews.swift",
+      "before": "                emptyQueueFocused = !queueSearchIsUpdating && surviving.isEmpty",
+      "after": "                // The empty-queue card takes precedence over search progress.\n                emptyQueueFocused = surviving.isEmpty"
+    }
+  ]
+}
