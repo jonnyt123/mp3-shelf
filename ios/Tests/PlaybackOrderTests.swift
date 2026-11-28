@@ -156,6 +156,16 @@ struct PlaybackOrderTests {
         assert(order.next(automatic: true, loop: .off) == recovery[0])
         assert(order.next(automatic: true, loop: .off) == nil)
 
+        // Repeated explicit selections and Back must preserve immediate forward order.
+        order.reset(queue: Array(songs.prefix(4)), current: songs[0], shuffled: true)
+        order.select(songs[1])
+        order.select(songs[2])
+        assert(order.previous(loop: .off) == songs[1])
+        assert(order.previous(loop: .off) == songs[0])
+        assert(order.upcomingIDs(limit: 2, loop: .off) == [songs[1], songs[2]])
+        assert(order.next(automatic: true, loop: .off) == songs[1])
+        assert(order.next(automatic: true, loop: .off) == songs[2])
+
         // Pruning intervening history must not make Back select the current song.
         order.reset(queue: Array(songs.prefix(3)), current: songs[0], shuffled: true)
         order.select(songs[1])
