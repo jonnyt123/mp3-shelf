@@ -1,0 +1,13 @@
+{
+  "kind": "edit",
+  "lane": "ux",
+  "parent": "3d839779951f71d4ec261c6a31a554825e4dea33",
+  "message": "Avoid focusing hidden empty queue during search debounce after alert dismissal",
+  "edits": [
+    {
+      "path": "ios/MP3Shelf/Views/PlayerViews.swift",
+      "before": "                focusedQueueTrackID = queueSearchIsUpdating ? nil : surviving.first(where: { matchesSearch($0, query: query) })?.id\n                emptyQueueFocused = surviving.isEmpty\n                noMatchesFocused = !queueSearchIsUpdating && !surviving.isEmpty && focusedQueueTrackID == nil",
+      "after": "                focusedQueueTrackID = queueSearchIsUpdating ? nil : surviving.first(where: { matchesSearch($0, query: query) })?.id\n                emptyQueueFocused = !queueSearchIsUpdating && surviving.isEmpty\n                noMatchesFocused = !queueSearchIsUpdating && !surviving.isEmpty && focusedQueueTrackID == nil"
+    }
+  ]
+}
