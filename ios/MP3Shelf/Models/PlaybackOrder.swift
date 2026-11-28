@@ -15,6 +15,7 @@ struct PlaybackOrder {
     private(set) var isShuffled = false
     private var remainingShuffle: [UUID] = []
     private var playHistory: [UUID] = []
+    private var nextCycleOrder: [UUID] = []
     // A deleted current recording may remain as a positional anchor until advancement.
     // It must never be selected again by repeat, shuffle, or Back.
     private var unavailableAnchor: UUID?
@@ -32,6 +33,7 @@ struct PlaybackOrder {
         isShuffled = shuffled
         playHistory.removeAll(keepingCapacity: true)
         remainingShuffle = shuffled ? queueIDs.filter { $0 != current }.shuffled() : []
+        nextCycleOrder = queueIDs.shuffled()
     }
 
     // Once playback moves away from a deleted recording, discard its positional
@@ -52,7 +54,10 @@ struct PlaybackOrder {
         // disappeared from the catalog. Its UUID is only a position anchor
         // until playback moves to a surviving recording.
         guard id != unavailableAnchor else { return }
-        if !queueIDs.contains(id) { queueIDs.append(id) }
+        if !queueIDs.contains(id) {
+            queueIDs.append(id)
+            nextCycleOrder.append(id)
+        }
         if let currentID, currentID != id && unavailableAnchor != currentID { playHistory.append(currentID) }
         finishSelection(id)
         if isShuffled { remainingShuffle.removeAll { $0 == id } }
@@ -63,6 +68,7 @@ struct PlaybackOrder {
         isShuffled = enabled
         playHistory.removeAll(keepingCapacity: true)
         remainingShuffle = enabled ? playableIDs.filter { $0 != currentID }.shuffled() : []
+        nextCycleOrder = playableIDs.shuffled()
     }
 
     mutating func retainAvailable(_ available: Set<UUID>) {
@@ -98,7 +104,8 @@ struct PlaybackOrder {
                 // Recover from the surviving library even with Repeat Off, for
                 // example after the last pending song was removed from the queue.
                 if automatic && loop == .off && unavailableAnchor != currentID { return nil }
-                remainingShuffle = playableIDs.filter { $0 != currentID }.shuffled()
+                remainingShuffle = nextCycleCandidates(excluding: currentID)
+                nextCycleOrder = playableIDs.shuffled()
             }
             guard !remainingShuffle.isEmpty else {
                 return unavailableAnchor == currentID ? nil : (automatic && loop == .off ? nil : currentID)
@@ -270,14 +277,20 @@ struct PlaybackOrder {
             || (loop == .all && playableIDs.contains { $0 != currentID })
     }
 
+    private func nextCycleCandidates(excluding current: UUID) -> [UUID] {
+        let eligible = playableIDs.filter { $0 != current }
+        let allowed = Set(eligible)
+        let ordered = nextCycleOrder.filter { allowed.contains($0) }
+        let included = Set(ordered)
+        return ordered + eligible.filter { !included.contains($0) }
+    }
+
     func upcomingIDs(limit: Int, loop: PlaybackLoopMode) -> [UUID] {
         guard limit > 0, let currentID, !queueIDs.isEmpty else { return [] }
         if loop == .one && unavailableAnchor != currentID { return [] }
         if isShuffled {
             if remainingShuffle.isEmpty && (unavailableAnchor == currentID || loop == .all) {
-                // The exact order is selected when advancement occurs; expose
-                // surviving candidates instead of an incorrectly empty queue.
-                return Array(playableIDs.filter { $0 != currentID }.prefix(limit))
+                return Array(nextCycleCandidates(excluding: currentID).prefix(limit))
             }
             return Array(remainingShuffle.prefix(limit))
         }
