@@ -1409,8 +1409,9 @@ struct PlaybackQueueSheet: View {
                 } else if currentIDs.isEmpty {
                     pendingQueueFocusID = nil
                     pendingEmptyQueueFocus = false
-                    if focusedRowWasRemoved {
+                    if focusedRowWasRemoved || noMatchesFocused {
                         focusedQueueTrackID = nil
+                        noMatchesFocused = false
                         emptyQueueFocused = true
                     }
                 } else if let target = pendingQueueFocusID {
