@@ -1482,7 +1482,7 @@ struct PlaybackQueueSheet: View {
                 pendingEmptyQueueFocus = false
                 let query = queueSearchText.trimmingCharacters(in: .whitespacesAndNewlines)
                 focusedQueueTrackID = queueSearchIsUpdating ? nil : surviving.first(where: { matchesSearch($0, query: query) })?.id
-                emptyQueueFocused = surviving.isEmpty
+                emptyQueueFocused = !queueSearchIsUpdating && surviving.isEmpty
                 noMatchesFocused = !queueSearchIsUpdating && !surviving.isEmpty && focusedQueueTrackID == nil
             }
             .task(id: retryAttempt) {
