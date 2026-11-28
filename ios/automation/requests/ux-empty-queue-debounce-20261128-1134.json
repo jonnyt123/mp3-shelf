@@ -1,0 +1,13 @@
+{
+  "kind": "edit",
+  "lane": "ux",
+  "parent": "865d99d286eb553e6009c7aac8cc33920ca98522",
+  "message": "Recover VoiceOver focus when the queue empties during search debounce",
+  "edits": [
+    {
+      "path": "ios/MP3Shelf/Views/PlayerViews.swift",
+      "before": "                if queueSearchIsUpdating {\n                    pendingQueueFocusID = nil\n                    pendingEmptyQueueFocus = false\n                    focusedQueueTrackID = nil\n                    noMatchesFocused = false\n                    return\n                }",
+      "after": "                if queueSearchIsUpdating && !currentIDs.isEmpty {\n                    pendingQueueFocusID = nil\n                    pendingEmptyQueueFocus = false\n                    focusedQueueTrackID = nil\n                    noMatchesFocused = false\n                    return\n                }"
+    }
+  ]
+}
