@@ -343,7 +343,7 @@ struct NowPlayingView: View {
                                     // phantom scrubs before media metadata is available.
                                     Slider(value: Binding(
                                         get: {
-                                            min(displayedTime, max(seekableDuration, 1))
+                                            min(displayedTime, seekableDuration > 0 ? seekableDuration : 1)
                                         },
                                         set: { proposedTime in
                                             // The slider binding may receive updates before
@@ -367,7 +367,7 @@ struct NowPlayingView: View {
                                             guard scrubbingTrackID == currentID else { return }
                                             draggingTime = min(max(proposedTime, 0), seekableDuration)
                                         }
-                                    ), in: 0...max(seekableDuration, 1), onEditingChanged: { editing in
+                                    ), in: 0...(seekableDuration > 0 ? seekableDuration : 1), onEditingChanged: { editing in
                                         if editing {
                                             sliderEditing = true
                                             // Do not overwrite the identity captured by the
