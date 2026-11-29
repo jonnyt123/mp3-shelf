@@ -129,8 +129,7 @@ final class BackgroundAudioDownloader: NSObject, ObservableObject, URLSessionDow
                   [".mp3", ".m4a"].contains(ticket.privateWorkerExtension ?? "") else {
                 throw URLError(.userAuthenticationRequired)
             }
-            request = try config.request("/v1/jobs/" + jobID.uuidString.lowercased() + "/audio",
-                                         allowsCellular: cellularAllowed(for: playlistID))
+            request = try config.downloadRequest(jobID: jobID, allowsCellular: cellularAllowed(for: playlistID))
             guard request.url == ticket.downloadURL else { throw URLError(.badURL) }
             request.httpShouldHandleCookies = false
         }
@@ -1251,7 +1250,12 @@ final class BackgroundAudioDownloader: NSObject, ObservableObject, URLSessionDow
             Task { @MainActor in
                 await self.resolveDownloadCallbackFailure(id) {
                     let reason = AudioDownloadDiagnostics.http(http.statusCode)
-                    if BackgroundTransferRetryPolicy.isTemporaryHTTP(http.statusCode) {
+                    // A deferred daemon task may outlive its 24-hour capability.
+                    // Rebuild a scoped request through the existing bounded retry
+                    // path; never fall back to the permanent bearer.
+                    let expiredWorkerCredential = http.statusCode == 401 &&
+                        self.tickets[id]?.isPrivateWorker == true
+                    if expiredWorkerCredential || BackgroundTransferRetryPolicy.isTemporaryHTTP(http.statusCode) {
                         self.retryTemporaryTransfer(id, reason: reason)
                     } else {
                         self.setFailed(id, reason: reason)

@@ -203,3 +203,12 @@ checks and tags each through the real processor, then repeats with two
 threads. It reports wall time and files per second. No network or real music
 is involved. This measures processor throughput, not HTTP queue throughput,
 end-to-end playlist discovery, or native background playback.
+
+Automatic native background transfers use a job-scoped HMAC authorization
+header (ShelfDownload), valid for 24 hours and accepted only for GET on the
+exact job audio route. The permanent bearer remains required for job creation,
+status, deletion and other management. A bounded 401 retry regenerates the
+capability from saved Keychain configuration. Existing legacy transfers may
+still carry the previous bearer until they finish or are cancelled; cancel
+and resubmit those transfers when upgrading. A server upgrade is required
+before using the new native client. Clock synchronization is required.

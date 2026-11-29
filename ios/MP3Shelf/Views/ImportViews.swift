@@ -1,6 +1,7 @@
 import SwiftUI
 import UniformTypeIdentifiers
 import Security
+import CryptoKit
 
 struct DownloadView: View {
     @EnvironmentObject private var library: MusicLibrary
@@ -315,6 +316,25 @@ struct PrivateWorkerConfiguration: Codable, Equatable {
         request.httpBody = body
         if body != nil { request.setValue("application/json", forHTTPHeaderField: "Content-Type") }
         return request
+    }
+
+    static func scopedDownloadAuthorization(token: String, jobID: UUID, now: Date = .now) -> String {
+        let expires = Int64(now.timeIntervalSince1970) + 86_400
+        let path = "/v1/jobs/" + jobID.uuidString.lowercased() + "/audio"
+        let message = "mp3-shelf-download-v1\nGET\n\(path)\n\(expires)"
+        let mac = HMAC<SHA256>.authenticationCode(for: Data(message.utf8),
+                                                  using: SymmetricKey(data: Data(token.utf8)))
+        let signature = mac.map { String(format: "%02x", $0) }.joined()
+        return "ShelfDownload \(expires).\(signature)"
+    }
+
+    func downloadRequest(jobID: UUID, allowsCellular: Bool) throws -> URLRequest {
+        var result = try request("/v1/jobs/" + jobID.uuidString.lowercased() + "/audio",
+                                 allowsCellular: allowsCellular)
+        result.setValue(Self.scopedDownloadAuthorization(token: token, jobID: jobID),
+                        forHTTPHeaderField: "Authorization")
+        result.httpShouldHandleCookies = false
+        return result
     }
 
     func remember(_ id: UUID) {

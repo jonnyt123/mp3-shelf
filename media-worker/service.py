@@ -18,6 +18,7 @@ from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 
 from media_worker import MAX_BYTES, Recording, duration_agrees, probe, process
+from download_auth import permits
 from worker_policy import MAX_ACTIVE, MAX_STORED, expired_ids, has_capacity, migrate, may_claim
 
 MAX_JOBS = MAX_STORED
@@ -328,8 +329,9 @@ class Handler(BaseHTTPRequestHandler):
         self.wfile.write(data)
 
     def route(self):
-        if not hmac.compare_digest(self.headers.get("Authorization", "").encode(),
-                                   ("Bearer " + self.server.token).encode()):
+        header = self.headers.get("Authorization", "")
+        if not (hmac.compare_digest(header.encode(), ("Bearer " + self.server.token).encode())
+                or permits(header, self.server.token, self.command, self.path)):
             raise RequestError(401, "authentication required")
         if self.path == "/v1/health" and self.command == "GET":
             thread = getattr(self.server, "worker_thread", None)

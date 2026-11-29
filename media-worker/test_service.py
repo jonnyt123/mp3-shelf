@@ -185,6 +185,24 @@ class ServiceTests(unittest.TestCase):
         self.assertEqual(probe(jobs.artifact(first["id"]))[0], "aac")
         self.assertEqual(probe(jobs.artifact(second["id"]))[0], "mp3")
 
+    def test_scoped_download_credential(self):
+        import time
+        from download_auth import issue, LIFETIME
+        job = self.submit()
+        self.assertTrue(self.jobs.work_once())
+        path = "/v1/jobs/" + job["id"]
+        header = issue(self.server.token, job["id"], int(time.time()) + LIFETIME)
+        request = Request(self.base + path + "/audio", headers={"Authorization": header})
+        with urlopen(request, timeout=5) as response:
+            self.assertEqual(response.read(), self.jobs.artifact(job["id"]).read_bytes())
+        for forbidden in (path, "/v1/health", "/v1/jobs/" + str(uuid.uuid4()) + "/audio"):
+            with self.assertRaises(HTTPError) as failure:
+                urlopen(Request(self.base + forbidden, headers={"Authorization": header}), timeout=5)
+            self.assertEqual(failure.exception.code, 401)
+        with self.assertRaises(HTTPError) as failure:
+            urlopen(Request(self.base + path, headers={"Authorization": header}, method="DELETE"), timeout=5)
+        self.assertEqual(failure.exception.code, 401)
+
     def test_capacity_and_invalid_requests(self):
         self.assertEqual(self.call("/v1/jobs", "POST", {"asset_id": "../secret", "output": "mp3"})[0], 400)
         self.assertEqual(self.call("/v1/jobs", "POST", {"asset_id": str(uuid.uuid4()), "output": "mp3"})[0], 404)
