@@ -266,14 +266,33 @@ extension TimeInterval {
 
 struct PlaybackErrorBanner: View {
     @EnvironmentObject private var playback: PlaybackController
+
+    private var retryButton: some View {
+        Button("Retry") { playback.retryFailedPlayback() }
+            .frame(minHeight: 44)
+            .accessibilityHint("Try playing the failed recording again")
+    }
+
+    private var dismissButton: some View {
+        Button("Dismiss") { playback.playbackError = nil }
+            .frame(minHeight: 44)
+            .accessibilityHint("Hide the playback error")
+    }
+
     var body: some View {
         if let message = playback.playbackError {
             VStack(alignment: .leading, spacing: 8) {
                 Text(message).font(.callout).fixedSize(horizontal: false, vertical: true)
-                HStack {
-                    Button("Retry") { playback.retryFailedPlayback() }
-                    Spacer()
-                    Button("Dismiss") { playback.playbackError = nil }
+                ViewThatFits(in: .horizontal) {
+                    HStack {
+                        retryButton
+                        Spacer(minLength: 12)
+                        dismissButton
+                    }
+                    VStack(alignment: .leading, spacing: 4) {
+                        retryButton
+                        dismissButton
+                    }
                 }
             }
             .padding().background(ShelfTheme.surface)
