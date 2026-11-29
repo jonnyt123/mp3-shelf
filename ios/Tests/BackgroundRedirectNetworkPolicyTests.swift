@@ -30,5 +30,14 @@ enum BackgroundRedirectNetworkPolicyTests {
               "redirect cannot relax its own restrictions")
         check(BackgroundAudioDownloader.safeRedirectRequest(request("http://example.org/a.mp3", true),
               original: cellular) == nil, "HTTPS downgrade is rejected")
+        var authorized = request("https://worker.example/v1/jobs/123/audio", false)
+        authorized.setValue("Bearer fixture-secret", forHTTPHeaderField: "Authorization")
+        check(BackgroundAudioDownloader.safeRedirectRequest(redirected, original: authorized) == nil,
+              "worker bearer token cannot follow a redirect")
+        check(BackgroundAudioDownloader.safeRedirectRequest(authorized, original: nil) == nil,
+              "restored redirect with authorization is rejected")
+        authorized.setValue(nil, forHTTPHeaderField: "Authorization")
+        check(BackgroundAudioDownloader.safeRedirectRequest(redirected, original: authorized) == nil,
+              "worker route rejects redirects even without restored auth headers")
     }
 }

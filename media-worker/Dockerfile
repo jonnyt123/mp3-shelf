@@ -6,7 +6,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends ffmpeg \
 WORKDIR /app
 COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
-COPY media_worker.py service.py test_media_worker.py test_service.py ./
+COPY media_worker.py service.py stage_asset.py test_media_worker.py test_service.py test_stage_asset.py ./
 ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 SHELF_WORKER_DATA=/data SHELF_WORKER_ASSETS=/assets SHELF_WORKER_BIND=0.0.0.0 SHELF_WORKER_PORT=8765
 USER 10001:10001
 EXPOSE 8765
