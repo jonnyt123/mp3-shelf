@@ -1,0 +1,18 @@
+{
+  "kind": "edit",
+  "lane": "downloads",
+  "parent": "96d3a4ea2c3e56b66f441138b0c35a2e153a86c2",
+  "message": "Reject non-HTTP whitespace in Spotify retry delays",
+  "edits": [
+    {
+      "path": "ios/MP3Shelf/Services/SpotifyService.swift",
+      "before": "let trimmed = value.trimmingCharacters(in: .whitespacesAndNewlines)\n        // HTTP delta-seconds",
+      "after": "// HTTP optional whitespace is SP / HTAB, not arbitrary Unicode or line breaks.\n        let trimmed = value.trimmingCharacters(in: CharacterSet(charactersIn: \" \\t\"))\n        // HTTP delta-seconds"
+    },
+    {
+      "path": "ios/Tests/SpotifyRetryAfterPolicyTests.swift",
+      "before": "expect(\" 4 \", 4)",
+      "after": "expect(\" 4 \", 4)\nexpect(\"\\\\t4\\\\t\", 4)\nexpect(\"\\\\n4\", nil)\nexpect(\"4\\\\r\", nil)\nexpect(\"\\\\u{00A0}4\", nil)"
+    }
+  ]
+}
