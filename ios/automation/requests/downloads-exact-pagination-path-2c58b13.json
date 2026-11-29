@@ -1,0 +1,33 @@
+{
+  "kind": "edit",
+  "lane": "downloads",
+  "parent": "2c58b135d6958667dfd0937ad76a19413533112b",
+  "message": "Preserve exact encoded Spotify pagination endpoints and execute real cursor regression",
+  "edits": [
+    {
+      "path": "ios/MP3Shelf/Services/SpotifyService.swift",
+      "before": "              components.path == previous.path,",
+      "after": "              // Compare the encoded path as well: an escaped slash must not\n              // turn a different wire endpoint into the same decoded path.\n              components.percentEncodedPath == previous.percentEncodedPath,"
+    },
+    {
+      "path": "ios/Tests/SpotifyRefreshTests.swift",
+      "before": "let playlistFixture = #\"\"\"",
+      "after": "let paginationMethod = section(\"    private static func safeNext(\", \"\\n}\\n\\nextension SpotifyService:\")\n    .replacingOccurrences(of: \"private static func safeNext\", with: \"static func safeNext\")\nlet playlistFixture = #\"\"\""
+    },
+    {
+      "path": "ios/Tests/SpotifyRefreshTests.swift",
+      "before": "    static func safeNext(_ next: String?, for url: URL, returnedItems: Int) throws -> URL? {\n        next.flatMap(URL.init(string:))\n    }",
+      "after": "__PAGINATION__"
+    },
+    {
+      "path": "ios/Tests/SpotifyRefreshTests.swift",
+      "before": "        let h = PlaylistHarness()",
+      "after": "        let current = URL(string: \"https://api.spotify.com/v1/me/playlists?limit=50&offset=0\")!\n        let next = try PlaylistHarness.safeNext(\"?limit=50&offset=50\", for: current, returnedItems: 0)\n        precondition(next != nil, \"Valid relative cursor rejected\")\n        do {\n            _ = try PlaylistHarness.safeNext(\"https://api.spotify.com/v1/me%2Fplaylists?limit=50&offset=50\", for: current, returnedItems: 0)\n            preconditionFailure(\"Encoded slash changed the wire endpoint\")\n        } catch {}\n        print(\"PASS: pagination preserves the exact encoded endpoint\")\n        let h = PlaylistHarness()"
+    },
+    {
+      "path": "ios/Tests/SpotifyRefreshTests.swift",
+      "before": "try playlistFixture.replacingOccurrences(of: \"__METHOD__\", with: playlistMethod)\n",
+      "after": "try playlistFixture.replacingOccurrences(of: \"__METHOD__\", with: playlistMethod)\n    .replacingOccurrences(of: \"__PAGINATION__\", with: paginationMethod)\n"
+    }
+  ]
+}
