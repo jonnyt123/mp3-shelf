@@ -41,10 +41,30 @@ test('Apple-only view changes explicitly report syntax-only',()=>{
   assert.equal(calls.length,2);
   assert(logs.includes('SYNTAX_ONLY_NATIVE_UNVERIFIED: '+player));
 });
-test('Spotify service changes run the standalone regression without claiming full compilation',()=>{
+test('Spotify service changes run both standalone regressions without claiming full compilation',()=>{
   const {calls,logs}=fixture([spotify]);
-  assert(calls.some(c=>c[0]==='swift'&&c[1]==='ios/Tests/SpotifyRefreshTests.swift'));
+  for (const name of ['SpotifyRefreshTests','SpotifyRetryAfterPolicyTests']) {
+    const path = 'ios/Tests/'+name+'.swift';
+    assert(calls.some(c=>c[0]==='swift'&&c[1]===path));
+    assert(logs.includes('EXECUTED_SWIFT_REGRESSION: '+path));
+  }
   assert(logs.includes('SYNTAX_ONLY_NATIVE_UNVERIFIED: '+spotify));
+});
+test('Retry-After test-only changes execute the affected suite once',()=>{
+  const path = 'ios/Tests/SpotifyRetryAfterPolicyTests.swift';
+  const {calls,logs}=fixture([path]);
+  assert.deepEqual(calls.filter(c=>c[0]==='swift'),[['swift',path]]);
+  assert(logs.includes('EXECUTED_SWIFT_REGRESSION: '+path));
+  assert(!logs.includes('SYNTAX_ONLY_NATIVE_UNVERIFIED: '+path));
+});
+test('Retry-After missing test or failing execution blocks validation',()=>{
+  const path = 'ios/Tests/SpotifyRetryAfterPolicyTests.swift';
+  assert.throws(()=>fixture([spotify],{exists:p=>p!==path}),/Missing affected Swift suite input/);
+  const logs=[];
+  assert.throws(()=>fixture([spotify,path],{log:line=>logs.push(line),run:(cmd,args)=>{
+    if(cmd==='swift'&&args[0]===path) throw Error('Retry-After failed');
+  }}),/Retry-After failed/);
+  assert(!logs.includes('EXECUTED_SWIFT_REGRESSION: '+path));
 });
 test('out-of-scope candidate paths fail closed',()=>{
   assert.throws(()=>fixture(['../../secret.swift']),/Unexpected candidate paths/);

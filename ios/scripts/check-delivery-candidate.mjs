@@ -34,12 +34,12 @@ export function checkCandidate({files, temp, run, exists, log = console.log}) {
     suite.forEach(path => covered.add(path));
     log('EXECUTED_SWIFT_REGRESSION: ' + test);
   }
-  if (files.includes(tests + 'SpotifyRefreshTests.swift') || files.includes(services + 'SpotifyService.swift')) {
-    const test = tests + 'SpotifyRefreshTests.swift';
+  for (const test of [tests + 'SpotifyRefreshTests.swift', tests + 'SpotifyRetryAfterPolicyTests.swift']) {
+    if (!files.includes(test) && !files.includes(services + 'SpotifyService.swift')) continue;
     if (!exists(test)) throw new Error('Missing affected Swift suite input: ' + test);
     run('swift', [test]);
     covered.add(test);
-    // The standalone test is not full SpotifyService compilation.
+    // Source-bound standalone tests are not full SpotifyService compilation.
     log('EXECUTED_SWIFT_REGRESSION: ' + test);
   }
   for (const path of files) if (!covered.has(path)) log('SYNTAX_ONLY_NATIVE_UNVERIFIED: ' + path);
