@@ -1,0 +1,13 @@
+{
+  "kind": "edit",
+  "lane": "ux",
+  "parent": "566e0dab7025357a21db913cdf92d69e0808ea10",
+  "message": "Invalidate pending pre-edit slider scrubs before transport seeks",
+  "edits": [
+    {
+      "path": "ios/MP3Shelf/Views/PlayerViews.swift",
+      "before": "        if sliderEditing {\n            invalidateActiveScrub()\n        } else {\n            clearScrub()\n        }\n        playback.seek(to: destination)",
+      "after": "        if sliderEditing || scrubbingTrackID != nil {\n            invalidateActiveScrub()\n        } else {\n            clearScrub()\n        }\n        playback.seek(to: destination)"
+    }
+  ]
+}
