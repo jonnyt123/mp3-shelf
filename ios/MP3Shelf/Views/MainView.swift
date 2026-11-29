@@ -258,9 +258,10 @@ struct EmptyShelfView: View {
 
 extension TimeInterval {
     var shelfClock: String {
-        guard isFinite, self >= 0 else { return "0:00" }
-        let seconds = Int(self)
-        return String(format: "%d:%02d", seconds / 60, seconds % 60)
+        guard isFinite, self >= 0, let seconds = Int(exactly: rounded(.towardZero)) else {
+            return "0:00"
+        }
+        return "\(seconds / 60):" + String(format: "%02d", seconds % 60)
     }
 }
 
