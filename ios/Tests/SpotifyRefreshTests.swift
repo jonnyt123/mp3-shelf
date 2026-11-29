@@ -198,6 +198,14 @@ __METHOD__
             _ = try PlaylistHarness.safeNext("https://api.spotify.com/v1/me%2Fplaylists?limit=50&offset=50", for: current, returnedItems: 0)
             preconditionFailure("Encoded slash changed the wire endpoint")
         } catch {}
+        for cursor in ["?limit=%2B50&offset=50", "?limit=50&offset=%2B50"] {
+            do {
+                _ = try PlaylistHarness.safeNext(cursor, for: current, returnedItems: 0)
+                preconditionFailure("Signed pagination cursor accepted")
+            } catch {}
+        }
+        let padded = try PlaylistHarness.safeNext("?limit=050&offset=050", for: current, returnedItems: 0)
+        precondition(padded != nil, "Unsigned padded cursor rejected")
         print("PASS: pagination preserves the exact encoded endpoint")
         let h = PlaylistHarness()
         let a = Task { try await h.refreshPlaylists() }
