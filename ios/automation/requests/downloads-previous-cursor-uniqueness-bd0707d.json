@@ -1,0 +1,18 @@
+{
+  "kind": "edit",
+  "lane": "downloads",
+  "parent": "bd0707d111479576e61d799cfcf3f9415b4d11f7",
+  "message": "Reject ambiguous previous Spotify pagination limits and duplicate cursors",
+  "edits": [
+    {
+      "path": "ios/MP3Shelf/Services/SpotifyService.swift",
+      "before": "              let previousLimit = previous.queryItems?.first(where: { $0.name == \"limit\" })?.value.flatMap(Int.init),",
+      "after": "              let previousParams = previous.queryItems,\n              previousParams.filter({ $0.name == \"limit\" }).count == 1,\n              previousParams.filter({ $0.name == \"offset\" }).count <= 1,\n              let previousLimitText = previousParams.first(where: { $0.name == \"limit\" })?.value,\n              !previousLimitText.isEmpty,\n              previousLimitText.utf8.allSatisfy({ (48...57).contains($0) }),\n              let previousLimit = Int(previousLimitText),"
+    },
+    {
+      "path": "ios/Tests/SpotifyRefreshTests.swift",
+      "before": "        print(\"PASS: pagination preserves the exact encoded endpoint and validates previous offsets\")",
+      "after": "        for query in [\"limit=%2B50\", \"limit=50&limit=50\", \"limit=50&offset=0&offset=0\"] {\n            let ambiguous = URL(string: \"https://api.spotify.com/v1/me/playlists?\" + query)!\n            do {\n                _ = try PlaylistHarness.safeNext(\"?limit=50&offset=50\", for: ambiguous, returnedItems: 0)\n                preconditionFailure(\"Ambiguous previous pagination cursor accepted\")\n            } catch {}\n        }\n        let paddedPrevious = URL(string: \"https://api.spotify.com/v1/me/playlists?limit=050&offset=000\")!\n        let paddedPreviousNext = try PlaylistHarness.safeNext(\"?limit=50&offset=50\", for: paddedPrevious, returnedItems: 0)\n        precondition(paddedPreviousNext != nil, \"Valid padded previous cursor rejected\")\n        print(\"PASS: pagination preserves the exact encoded endpoint and validates previous offsets and limits\")"
+    }
+  ]
+}

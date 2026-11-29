@@ -1,0 +1,7 @@
+{
+  "kind": "compose",
+  "lane": "integration",
+  "sourceLane": "playback",
+  "source": "3fd3deef8664e84e2a1243aebfe6fbfba0745f77",
+  "message": "Preserve exact Repeat All shuffled cycle preview order"
+}
