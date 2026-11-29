@@ -138,8 +138,11 @@ struct PlaybackOrder {
                 return survivor
             }
             remainingShuffle.removeAll { $0 == previousID }
-            if !remainingShuffle.contains(currentID) {
-                if unavailableAnchor != currentID { remainingShuffle.insert(currentID, at: 0) }
+            if unavailableAnchor != currentID {
+                // Back must make the departed recording the immediate forward target,
+                // even if a previous Back already placed it in the pending cycle.
+                remainingShuffle.removeAll { $0 == currentID }
+                remainingShuffle.insert(currentID, at: 0)
             }
             finishSelection(previousID)
             return previousID
