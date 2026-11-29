@@ -12,7 +12,7 @@ MP3 Shelf — local native verification without GitHub Actions
   bash ios/scripts/verify-local-release.sh --builds-only
   bash ios/scripts/verify-local-release.sh --smoke
 
-Default: all ten Swift regression suites, the C matching core, unsigned simulator Debug,
+Default: all twelve Swift regression suites, downloader policy fixtures, the C matching core, unsigned simulator Debug,
 simulator Release and physical-iPhone arm64 Release builds.
 --tests-only: run Swift regressions (codec tests require macOS AVFoundation).
 --builds-only: compile all three native configurations, skip Swift suites.
@@ -23,6 +23,9 @@ simulator Release and physical-iPhone arm64 Release builds.
 Latest report: ios/build/local-release/QA_RECORD.md (Git-ignored).
 Each invocation keeps its logs under ios/build/local-release/runs/.
 Requires full Xcode on macOS for builds/smoke. No signing or CI minutes.
+If Command Line Tools are selected, the runner can use the standard
+/Applications/Xcode.app for this process only. Set DEVELOPER_DIR explicitly
+to use a different Xcode installation; no sudo or global selection changes.
 HELP
 }
 
@@ -80,6 +83,7 @@ RUN_OUT="$OUT/runs/$(date -u '+%Y%m%dT%H%M%SZ')-$$"
 mkdir -p "$RUN_OUT"
 COMPLETED_STEPS=()
 FAILURE_REASON=""
+XCODE_SELECTION="not required or not checked"
 on_exit() {
   local status=$?
   {
@@ -96,6 +100,7 @@ on_exit() {
     echo "- Exit status: $status"
     echo "- Failure reason: ${FAILURE_REASON:-none}"
     echo "- Completed checks: ${COMPLETED_STEPS[*]:-none}"
+    echo "- Xcode selection: $XCODE_SELECTION"
     echo "- Apple signing / physical iPhone acceptance: NOT TESTED"
     echo "- GitHub Actions used: NO"
     echo
@@ -120,9 +125,22 @@ if [[ "$MODE" != tests ]]; then
     echo "ERROR: $FAILURE_REASON." >&2
     exit 2
   fi
-  if ! xcodebuild -version > "$RUN_OUT/xcode-version.txt" 2>&1; then
+  if xcodebuild -version > "$RUN_OUT/xcode-version.txt" 2>&1; then
+    XCODE_SELECTION="${DEVELOPER_DIR:-system selection}"
+  elif [[ -z "${DEVELOPER_DIR:-}" && -d /Applications/Xcode.app/Contents/Developer ]]; then
+    # Avoid sudo and avoid changing the developer directory for other apps.
+    cp "$RUN_OUT/xcode-version.txt" "$RUN_OUT/xcode-original-selection.log"
+    export DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer
+    if xcodebuild -version > "$RUN_OUT/xcode-version.txt" 2>&1; then
+      XCODE_SELECTION="$DEVELOPER_DIR (process-local fallback)"
+    else
+      FAILURE_REASON="Full Xcode is not selected or cannot run"
+      echo "ERROR: $FAILURE_REASON; see xcode-version.txt." >&2
+      exit 2
+    fi
+  else
     FAILURE_REASON="Full Xcode is not selected or cannot run"
-    echo "ERROR: $FAILURE_REASON." >&2
+    echo "ERROR: $FAILURE_REASON; select a valid DEVELOPER_DIR." >&2
     exit 2
   fi
 fi

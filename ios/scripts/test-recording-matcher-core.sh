@@ -12,5 +12,5 @@ CORE="$ROOT/ios/Packages/ShelfMatching"
 cc -std=c11 -Wall -Wextra -Werror -I "$CORE/Sources/ShelfMatching/include" \
     -c "$CORE/Sources/ShelfMatching/ShelfMatching.c" -o "$OUT/ShelfMatching.o"
 cc -std=c11 -Wall -Wextra -Werror -I "$CORE/Sources/ShelfMatching/include" \
-    "$CORE/Tests/matching_test.c" "$OUT/ShelfMatching.o" -o "$OUT/recording-core-test"
+    "$CORE/Tests/matching_test.c" "$OUT/ShelfMatching.o" -lm -o "$OUT/recording-core-test"
 "$OUT/recording-core-test"
