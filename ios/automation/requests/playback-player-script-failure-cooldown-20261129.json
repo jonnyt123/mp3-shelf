@@ -1,0 +1,38 @@
+{
+  "kind": "edit",
+  "lane": "playback",
+  "parent": "e006cf2443ad5a5ba0bd82aa21cfb71f7d678179",
+  "message": "Pause repeated YouTube resolutions after a player-script failure",
+  "edits": [
+    {
+      "path": "ios/MP3Shelf/Services/NativeAudioEngine.swift",
+      "before": "    private var resolving = false",
+      "after": "    private var resolving = false\n    private var extractorRetryAt: ContinuousClock.Instant?"
+    },
+    {
+      "path": "ios/MP3Shelf/Services/NativeAudioEngine.swift",
+      "before": "        var shouldRetrySourceLookup: Bool {",
+      "after": "        case extractorCoolingDown\n        var shouldRetrySourceLookup: Bool {"
+    },
+    {
+      "path": "ios/MP3Shelf/Services/NativeAudioEngine.swift",
+      "before": "            case .searchHTTP(let status), .mediaResponse",
+      "after": "            case .extractorCoolingDown: return true\n            case .searchHTTP(let status), .mediaResponse"
+    },
+    {
+      "path": "ios/MP3Shelf/Services/NativeAudioEngine.swift",
+      "before": "            case .networkUnavailable: return",
+      "after": "            case .extractorCoolingDown: return \"YouTube’s player could not be read. Try this source again in a minute or choose another source.\"\n            case .networkUnavailable: return"
+    },
+    {
+      "path": "ios/MP3Shelf/Services/NativeAudioEngine.swift",
+      "before": "        defer { releaseResolution() }\n        let connection",
+      "after": "        defer { releaseResolution() }\n        try Task.checkCancellation()\n        if let extractorRetryAt, ContinuousClock.now < extractorRetryAt {\n            throw Failure.extractorCoolingDown\n        }\n        let connection"
+    },
+    {
+      "path": "ios/MP3Shelf/Services/NativeAudioEngine.swift",
+      "before": "        } catch let error as YouTubeKitError {",
+      "after": "        } catch is SignatureSolverError {\n            try Task.checkCancellation()\n            extractorRetryAt = ContinuousClock.now.advanced(by: .seconds(60))\n            throw Failure.extractorCoolingDown\n        } catch let error as YouTubeKitError {"
+    }
+  ]
+}
