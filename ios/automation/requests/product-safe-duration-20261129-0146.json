@@ -1,0 +1,18 @@
+{
+  "kind": "edit",
+  "lane": "product",
+  "parent": "311a8a1168a1770cd6b621154709426129afd202",
+  "message": "Guard playlist refresh identity against invalid persisted durations",
+  "edits": [
+    {
+      "path": "ios/MP3Shelf/Services/PlaylistCSV.swift",
+      "before": "        let length = wish.durationSeconds.map { String(Int($0.rounded())) } ?? \"unknown\"",
+      "after": "        let length = wish.durationSeconds.flatMap { seconds -> String? in\n            guard seconds.isFinite, seconds > 0, seconds <= 86_400 else { return nil }\n            return String(Int(seconds.rounded()))\n        } ?? \"unknown\""
+    },
+    {
+      "path": "ios/Tests/PlaylistCSVTests.swift",
+      "before": "        let alternateCut = PlaylistWish(title: \"Unlinked Track\", artist: \"Band\",",
+      "after": "        for invalidDuration in [Double.nan, Double.infinity, -1, Double.greatestFiniteMagnitude] {\n            var invalidWish = oldNoLink\n            invalidWish.durationSeconds = invalidDuration\n            var unknownWish = oldNoLink\n            unknownWish.durationSeconds = nil\n            check(SpotifyPlaylistSync.identity(invalidWish) == SpotifyPlaylistSync.identity(unknownWish),\n                  \"invalid persisted duration cannot crash playlist refresh\")\n        }\n        let alternateCut = PlaylistWish(title: \"Unlinked Track\", artist: \"Band\","
+    }
+  ]
+}
