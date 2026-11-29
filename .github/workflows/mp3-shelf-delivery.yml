@@ -19,10 +19,10 @@ jobs:
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
-          ref: 6296eecf3cbefb1d640b47bad265dfacb2f7f0fe
+          ref: 177ec3cd849bd81a72ab81e4f1a52869585f5be9
           persist-credentials: false
       - name: Check the delivery implementation
-        run: node --test ios/scripts/scheduled-delivery.test.mjs ios/scripts/delivery-inbox.test.mjs
+        run: node --test ios/scripts/scheduled-delivery.test.mjs ios/scripts/delivery-inbox.test.mjs ios/scripts/check-delivery-candidate.test.mjs
       - name: Validate the request and prepare the exact candidate
         id: plan
         env:
@@ -42,7 +42,7 @@ jobs:
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
-          ref: 6296eecf3cbefb1d640b47bad265dfacb2f7f0fe
+          ref: 177ec3cd849bd81a72ab81e4f1a52869585f5be9
           persist-credentials: false
       - name: Publish the tested bytes to their delivery branch
         env:
