@@ -166,7 +166,8 @@ struct NowPlayingView: View {
     }
 
     private var seekableDuration: Double {
-        playback.duration.isFinite && playback.duration > 0 ? playback.duration : 0
+        guard playback.currentTrackID != nil else { return 0 }
+        return playback.duration.isFinite && playback.duration > 0 ? playback.duration : 0
     }
 
     // Transport buttons operate on the live playback clock, not a pending
@@ -392,10 +393,10 @@ struct NowPlayingView: View {
                                     .accessibilityLabel("Track progress")
                                     .accessibilityValue(seekableDuration > 0
                                         ? "\(displayedTime.shelfClock) of \(seekableDuration.shelfClock)"
-                                        : "Duration unavailable")
+                                        : "Seeking unavailable")
                                     .accessibilityHint(seekableDuration > 0
                                         ? "Swipe up or down to seek by 15 seconds"
-                                        : "Seeking is unavailable until the recording duration is known")
+                                        : "Seeking requires a current recording with a known duration")
                                      // VoiceOver increments do not necessarily invoke
                                      // Slider drag lifecycle callbacks. Use live time.
                                      .accessibilityAdjustableAction { direction in
