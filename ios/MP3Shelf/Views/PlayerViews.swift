@@ -117,6 +117,7 @@ struct MiniPlayer: View {
                     .foregroundStyle(ShelfTheme.background)
                     .frame(width: 44, height: 44)
                     .background(ShelfTheme.accent, in: Circle())
+                    .contentShape(Rectangle())
             }
             .accessibilityLabel(playback.isPlaying ? "Pause" : "Play")
             .accessibilityHint(playback.isPlaying ? "Pause the current recording" : "Resume the current recording")
@@ -125,6 +126,7 @@ struct MiniPlayer: View {
                     .font(.system(size: 15, weight: .semibold))
                     .foregroundStyle(.white)
                     .frame(width: 44, height: 44)
+                    .contentShape(Rectangle())
             }
             .accessibilityLabel("Next song")
             .accessibilityHint("Skip to the next song in the queue")
