@@ -1,25 +1,60 @@
 import {execFileSync} from 'node:child_process';
-import {readFileSync} from 'node:fs';
+import {readFileSync, existsSync} from 'node:fs';
 import {join} from 'node:path';
+import {pathToFileURL} from 'node:url';
 
-const temp = process.env.RUNNER_TEMP;
-const checkout = join(temp,'mp3-candidate');
-const files = JSON.parse(readFileSync(join(temp,'mp3-paths.json'),'utf8'));
-const env = {PATH:process.env.PATH,HOME:process.env.HOME,TMPDIR:temp,LANG:'C.UTF-8'};
-function run(command,args) {
-  console.log('+',command,...args);
-  execFileSync(command,args,{cwd:checkout,env,stdio:'inherit',timeout:120000});
-}
-run('swiftc',['--version']);
-for (const path of files) run('swiftc',['-frontend','-parse',path]);
+const models = 'ios/MP3Shelf/Models/';
+const services = 'ios/MP3Shelf/Services/';
+const tests = 'ios/Tests/';
+const music = models + 'MusicModels.swift';
 const suites = [
-  ['ios/MP3Shelf/Models/PlaybackOrder.swift','ios/Tests/PlaybackOrderTests.swift'],
-  ['ios/MP3Shelf/Services/LyricsParser.swift','ios/Tests/LyricsParserTests.swift']
+  [models + 'PlaybackOrder.swift', tests + 'PlaybackOrderTests.swift'],
+  [services + 'LyricsParser.swift', tests + 'LyricsParserTests.swift'],
+  [music, services + 'PlaylistCSV.swift', tests + 'PlaylistCSVTests.swift'],
+  [music, tests + 'PlaybackInterruptionTests.swift'],
+  [models + 'DownloadedAudioSignature.swift', tests + 'DownloadedAudioSignatureTests.swift'],
+  [music, models + 'SourceDiscoveryJob.swift', tests + 'SourceDiscoveryJobTests.swift']
 ];
-for (const [source,test] of suites) {
-  if (!files.includes(source) && !files.includes(test)) continue;
-  const binary = join(temp,'mp3-' + test.split('/').pop().replace('.swift',''));
-  run('swiftc',[source,test,'-o',binary]); run(binary,[]);
+
+export function checkCandidate({files, temp, run, exists, log = console.log}) {
+  if (!Array.isArray(files) || files.some(path => typeof path !== 'string' || !/^ios\/(MP3Shelf\/(Models|Services|Views)|Tests)\/[\w-]+\.swift$/.test(path))) {
+    throw new Error('Unexpected candidate paths');
+  }
+  run('swiftc', ['--version']);
+  for (const path of files) run('swiftc', ['-frontend', '-parse', path]);
+  const covered = new Set();
+  for (const suite of suites) {
+    if (!suite.some(path => files.includes(path))) continue;
+    // A missing affected suite must not silently downgrade to syntax checks.
+    for (const path of suite) if (!exists(path)) throw new Error('Missing affected Swift suite input: ' + path);
+    const test = suite.at(-1);
+    const binary = join(temp, 'mp3-' + test.split('/').pop().replace('.swift', ''));
+    run('swiftc', [...suite, '-o', binary]);
+    run(binary, []);
+    suite.forEach(path => covered.add(path));
+    log('EXECUTED_SWIFT_REGRESSION: ' + test);
+  }
+  if (files.includes(tests + 'SpotifyRefreshTests.swift') || files.includes(services + 'SpotifyService.swift')) {
+    const test = tests + 'SpotifyRefreshTests.swift';
+    if (!exists(test)) throw new Error('Missing affected Swift suite input: ' + test);
+    run('swift', [test]);
+    covered.add(test);
+    // The standalone test is not full SpotifyService compilation.
+    log('EXECUTED_SWIFT_REGRESSION: ' + test);
+  }
+  for (const path of files) if (!covered.has(path)) log('SYNTAX_ONLY_NATIVE_UNVERIFIED: ' + path);
+  log('Linux checks complete. Xcode, VoiceOver and physical-device acceptance require separate evidence.');
 }
-if (files.includes('ios/Tests/SpotifyRefreshTests.swift')) run('swift',['ios/Tests/SpotifyRefreshTests.swift']);
-console.log('Linux checks complete. Xcode, VoiceOver and physical-device acceptance require separate evidence.');
+
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  const temp = process.env.RUNNER_TEMP;
+  if (!temp) throw new Error('RUNNER_TEMP required');
+  const checkout = join(temp, 'mp3-candidate');
+  const files = JSON.parse(readFileSync(join(temp, 'mp3-paths.json'), 'utf8'));
+  const env = {PATH:process.env.PATH, HOME:process.env.HOME, TMPDIR:temp, LANG:'C.UTF-8'};
+  function run(command,args) {
+    console.log('+',command,...args);
+    execFileSync(command,args,{cwd:checkout,env,stdio:'inherit',timeout:120000});
+  }
+  checkCandidate({files,temp,run,exists:path=>existsSync(join(checkout,path))});
+}
