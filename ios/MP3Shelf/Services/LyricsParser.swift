@@ -32,8 +32,16 @@ enum LyricsParser {
                 }
                 continue
             }
-            let matches = regex.matches(in: original, range: range)
-            let text = regex.stringByReplacingMatches(in: original, range: range, withTemplate: "")
+            // Only leading timestamps are timing tags; bracketed times in lyric text are literal.
+            var matches: [NSTextCheckingResult] = []
+            var cursor = original.startIndex
+            for match in regex.matches(in: original, range: range) {
+                guard let tag = Range(match.range, in: original),
+                      original[cursor..<tag.lowerBound].allSatisfy({ $0.isWhitespace }) else { break }
+                matches.append(match)
+                cursor = tag.upperBound
+            }
+            let text = String(original[cursor...])
                 .trimmingCharacters(in: .whitespacesAndNewlines)
             guard !text.isEmpty else { continue }
             if matches.isEmpty {

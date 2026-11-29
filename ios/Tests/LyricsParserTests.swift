@@ -35,6 +35,9 @@ struct LyricsParserTests {
         let bracketed = LyricsParser.parse("[ar:Someone]\n[00:01.00][Chorus] We sing\n[00:02.00][Spoken]\n[unknown:metadata]")
         expect(bracketed.map(\.text) == ["[Chorus] We sing", "[Spoken]"], "timestamped bracketed lyrics are preserved without importing metadata")
         expect(bracketed.map(\.time) == [1, 2], "bracketed lyrics retain their timing")
+        let literalTimes = LyricsParser.parse("[00:01.00][00:02.00]Meet me at [12:30]\nPlain [03:15] lyric")
+        expect(literalTimes.map(\.text) == ["Meet me at [12:30]", "Meet me at [12:30]", "Plain [03:15] lyric"], "only leading timestamps are timing tags")
+        expect(literalTimes.map(\.time) == [1, 2, nil], "inline bracketed times do not create timed occurrences")
         print("Lyrics parsing tests passed")
     }
 }
