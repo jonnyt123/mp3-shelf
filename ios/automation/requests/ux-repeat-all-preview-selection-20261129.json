@@ -1,0 +1,28 @@
+{
+  "kind": "edit",
+  "lane": "ux",
+  "parent": "1471a1c2f62bb369bef3de217da3f6b48a16ccde",
+  "message": "Play Repeat All previews from the live Up next list",
+  "edits": [
+    {
+      "path": "ios/MP3Shelf/Views/PlayerViews.swift",
+      "before": "        // Snapshot the queue once for this render so playback ticks do not\n        // repeatedly rebuild it for the preview and its visibility check.\n        // Now Playing is an overview, not a second full queue editor. Keep\n        // this eager ScrollView bounded even for imported 1,000-song playlists.\n        let upcoming = playback.upcomingTracks\n        let upcomingPreview = Array(upcoming.prefix(5))\n        let hiddenUpcomingCount = max(0, upcoming.count - upcomingPreview.count)\n",
+      "after": "        // Repeat All can wrap a short queue within one preview. Give each\n        // recording a single identifiable row and keep playback order intact.\n        var seen = Set<UUID>()\n        let upcomingPreview = playback.upcomingTracks.filter { seen.insert($0.id).inserted }\n"
+    },
+    {
+      "path": "ios/MP3Shelf/Views/PlayerViews.swift",
+      "before": "Text(\"\\(upcoming.count) upcoming \\(upcoming.count == 1 ? \"song\" : \"songs\")\")",
+      "after": "Text(\"View and edit playback order\")"
+    },
+    {
+      "path": "ios/MP3Shelf/Views/PlayerViews.swift",
+      "before": "                                 .accessibilityValue(\"\\(upcoming.count) upcoming \\(upcoming.count == 1 ? \"song\" : \"songs\")\")\n                                 .accessibilityHint(upcoming.isEmpty\n                                     ? \"The queue is empty. Open to review playback order\"\n                                     : \"Open the full queue to play, reorder or remove recordings\")\n                                 .accessibilityFocused($queueButtonFocused)",
+      "after": "                                .accessibilityHint(\"Open the queue to play, reorder or remove recordings\")\n                                .accessibilityFocused($queueButtonFocused)"
+    },
+    {
+      "path": "ios/MP3Shelf/Views/PlayerViews.swift",
+      "before": "                                                // A track can advance while this preview is displayed.\n                                                // Resolve the live queue before changing playback.\n                                                guard let queued = playback.queuedTracks.first(where: { $0.id == next.id }) else {\n                                                    // A preview can become stale when playback advances\n                                                    // before a VoiceOver user activates its button.\n                                                    // Never start a track that is no longer queued.\n",
+      "after": "                                                // Recheck the preview at activation. Repeat All can show\n                                                // a next-cycle track outside the editable current cycle.\n                                                guard let queued = playback.upcomingTracks.first(where: { $0.id == next.id }) else {\n"
+    }
+  ]
+}
