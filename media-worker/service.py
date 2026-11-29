@@ -182,7 +182,8 @@ class Jobs:
         metadata = json.loads(row["metadata"])
         metadata.pop("sha256")
         return {"id": row["id"], "state": row["state"], "recording": metadata,
-                "output": row["output"], "extension": row["suffix"], "error": row["error"]}
+                "output": row["output"], "extension": row["suffix"], "error": row["error"],
+                "artifact_sha256": row["artifact_sha256"] if row["state"] == "ready" else None}
 
     def row(self, job_id):
         with self.db() as conn:
@@ -199,7 +200,8 @@ class Jobs:
 
     def artifact(self, job_id):
         row = self.row(job_id)
-        if row["state"] != "ready" or row["suffix"] not in FORMATS.values():
+        if (row["state"] != "ready" or row["suffix"] not in FORMATS.values()
+                or not re.fullmatch("[0-9a-f]{64}", row["artifact_sha256"] or "")):
             raise RequestError(409, "audio not ready")
         path = self.outputs / (row["id"] + row["suffix"])
         if not path.is_file() or path.is_symlink() or not 0 < path.stat().st_size <= MAX_BYTES:
@@ -233,7 +235,7 @@ class Jobs:
                 # Same manifest and asset hash will be checked again by worker.
                 for suffix in FORMATS.values():
                     (self.outputs / (job_id + suffix)).unlink(missing_ok=True)
-                conn.execute("UPDATE jobs SET state='queued', error=NULL, suffix=NULL, last_access=? WHERE id=?",
+                conn.execute("UPDATE jobs SET state='queued', error=NULL, suffix=NULL, artifact_sha256=NULL, last_access=? WHERE id=?",
                              (time.time(), job_id))
             else:
                 raise RequestError(409, "job state does not permit this operation")
@@ -264,12 +266,14 @@ class Jobs:
                 for suffix in FORMATS.values():
                     (self.outputs / (row["id"] + suffix)).unlink(missing_ok=True)
             conn.execute("UPDATE jobs SET state='queued', suffix=NULL WHERE state='running'")
-            for row in conn.execute("SELECT id, suffix FROM jobs WHERE state='ready'").fetchall():
+            for row in conn.execute("SELECT id, suffix, artifact_sha256 FROM jobs WHERE state='ready'").fetchall():
                 path = self.outputs / (row["id"] + (row["suffix"] or ""))
                 if (row["suffix"] not in FORMATS.values() or path.is_symlink()
-                        or not path.is_file() or not 0 < path.stat().st_size <= MAX_BYTES):
+                        or not path.is_file() or not 0 < path.stat().st_size <= MAX_BYTES
+                        or not re.fullmatch("[0-9a-f]{64}", row["artifact_sha256"] or "")
+                        or digest(path) != row["artifact_sha256"]):
                     conn.execute("UPDATE jobs SET state='failed', error=? WHERE id=?",
-                                 ("Cached audio is missing or invalid; delete and resubmit the job.", row["id"]))
+                                 ("Cached audio is missing, invalid or lacks a verified digest; retry the job.", row["id"]))
 
         with self.db() as conn:
             known = {row[0] for row in conn.execute("SELECT id FROM jobs")}
@@ -318,8 +322,10 @@ class Jobs:
             if digest(source) != row["hash"]:
                 path.unlink(missing_ok=True)
                 raise ValueError("approved asset changed")
+            artifact_hash = digest(path)
             with self.db() as conn:
-                conn.execute("UPDATE jobs SET state='ready', suffix=?, last_access=? WHERE id=?", (suffix, time.time(), row["id"]))
+                conn.execute("UPDATE jobs SET state='ready', suffix=?, artifact_sha256=?, last_access=? WHERE id=?",
+                             (suffix, artifact_hash, time.time(), row["id"]))
         except Exception:
             # No input paths, tokens, or subprocess output in client errors.
             for suffix in FORMATS.values():

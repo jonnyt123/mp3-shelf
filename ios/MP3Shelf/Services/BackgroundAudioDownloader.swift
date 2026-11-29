@@ -36,15 +36,18 @@ struct BackgroundAudioTicket: Codable, Identifiable {
     var privateWorkerJobID: UUID? = nil
     var privateWorkerCredentialID: UUID? = nil
     var privateWorkerExtension: String? = nil
+    var privateWorkerArtifactSHA256: String? = nil
 
     var isPrivateWorker: Bool {
-        privateWorkerJobID != nil || privateWorkerCredentialID != nil || privateWorkerExtension != nil
+        privateWorkerJobID != nil || privateWorkerCredentialID != nil || privateWorkerExtension != nil ||
+            privateWorkerArtifactSHA256 != nil
     }
 
     mutating func copyPrivateWorkerBinding(from ticket: Self) {
         privateWorkerJobID = ticket.privateWorkerJobID
         privateWorkerCredentialID = ticket.privateWorkerCredentialID
         privateWorkerExtension = ticket.privateWorkerExtension
+        privateWorkerArtifactSHA256 = ticket.privateWorkerArtifactSHA256
     }
 }
 
@@ -126,6 +129,7 @@ final class BackgroundAudioDownloader: NSObject, ObservableObject, URLSessionDow
                   let binding = ticket.privateWorkerCredentialID,
                   config.credentialID == binding,
                   let jobID = ticket.privateWorkerJobID,
+                  PrivateWorkerArtifactIntegrity.validDigest(ticket.privateWorkerArtifactSHA256),
                   [".mp3", ".m4a"].contains(ticket.privateWorkerExtension ?? "") else {
                 throw URLError(.userAuthenticationRequired)
             }
@@ -281,6 +285,7 @@ final class BackgroundAudioDownloader: NSObject, ObservableObject, URLSessionDow
         guard let binding = configuration.credentialID, PrivateWorkerConfiguration.load() == configuration,
               job.state == "ready", let ext = job.fileExtension, [".mp3", ".m4a"].contains(ext),
               PrivateWorkerClient.matches(job, wish: wish),
+              PrivateWorkerArtifactIntegrity.validDigest(job.artifactSHA256),
               library?.hasOfflineRecording(matching: wish) != true,
               !isQueued(wish, for: playlistID),
               BackgroundDownloadBackpressure.mayEnqueue(outstandingTransfers: pendingCount()) else { return false }
@@ -297,6 +302,7 @@ final class BackgroundAudioDownloader: NSObject, ObservableObject, URLSessionDow
         ticket.privateWorkerJobID = job.id
         ticket.privateWorkerCredentialID = binding
         ticket.privateWorkerExtension = ext
+        ticket.privateWorkerArtifactSHA256 = job.artifactSHA256
         ticket.startedAt = .now
         try startTransfer(ticket)
         return true
@@ -937,6 +943,7 @@ final class BackgroundAudioDownloader: NSObject, ObservableObject, URLSessionDow
                           ticket.privateWorkerExtension == "." + detected.fileExtension else {
                         throw URLError(.cannotDecodeContentData)
                     }
+                    try PrivateWorkerArtifactIntegrity.verify(stagedURL, expected: ticket.privateWorkerArtifactSHA256)
                 }
                 let imported = try await library.importStagedAudio(
                     from: decodingURL, matching: ticket.requested, attribution: attribution,

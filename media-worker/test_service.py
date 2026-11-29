@@ -78,6 +78,7 @@ class ServiceTests(unittest.TestCase):
         self.assertEqual(ready["state"], "ready")
         self.assertEqual(ready["extension"], ".m4a")
         self.assertNotIn("sha256", ready["recording"])
+        self.assertEqual(ready["artifact_sha256"], digest(self.jobs.artifact(job["id"])))
         self.assertEqual(self.call(path + "/audio", authenticated=False)[0], 401)
         status, audio, headers = self.call(path + "/audio")
         self.assertEqual(status, 200)
@@ -126,6 +127,24 @@ class ServiceTests(unittest.TestCase):
         restarted.recover()
         self.assertEqual(restarted.status(job["id"])["state"], "failed")
         self.assertEqual(self.call("/v1/jobs/" + job["id"] + "/audio")[0], 409)
+
+    def test_artifact_digest_recovery(self):
+        job = self.submit()
+        self.assertTrue(self.jobs.work_once())
+        path = self.jobs.artifact(job["id"])
+        with path.open("ab") as stream:
+            stream.write(b"corrupt cache")
+        restarted = Jobs(self.root / "data", self.assets)
+        restarted.recover()
+        self.assertEqual(restarted.status(job["id"])["state"], "failed")
+        self.assertIsNone(restarted.status(job["id"])["artifact_sha256"])
+        restarted.change_job(job["id"], "retry")
+        self.assertTrue(restarted.work_once())
+        self.assertEqual(restarted.status(job["id"])["artifact_sha256"], digest(restarted.artifact(job["id"])))
+        with restarted.db() as conn:
+            conn.execute("UPDATE jobs SET artifact_sha256=NULL WHERE id=?", (job["id"],))
+        restarted.recover()
+        self.assertEqual(restarted.status(job["id"])["state"], "failed")
 
     def test_private_readiness(self):
         self.assertEqual(self.call("/v1/health", authenticated=False)[0], 401)

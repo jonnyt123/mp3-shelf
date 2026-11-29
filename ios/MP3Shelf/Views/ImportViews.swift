@@ -231,10 +231,12 @@ struct WorkerJobResponse: Decodable {
     let output: String
     let fileExtension: String?
     let error: String?
+    let artifactSHA256: String?
 
     enum CodingKeys: String, CodingKey {
         case id, state, recording, output, error
         case fileExtension = "extension"
+        case artifactSHA256 = "artifact_sha256"
     }
 }
 
@@ -354,6 +356,29 @@ enum PrivateWorkerLookupError: LocalizedError, SourceLookupRetryableError, Equat
     }
 }
 
+enum PrivateWorkerArtifactIntegrity {
+    static func validDigest(_ value: String?) -> Bool {
+        guard let value, value.utf8.count == 64 else { return false }
+        return value.utf8.allSatisfy { (48...57).contains($0) || (97...102).contains($0) }
+    }
+
+    static func verify(_ url: URL, expected: String?) throws {
+        guard validDigest(expected) else { throw URLError(.cannotDecodeContentData) }
+        let file = try FileHandle(forReadingFrom: url)
+        defer { try? file.close() }
+        var hash = SHA256()
+        var bytes = 0
+        while let chunk = try file.read(upToCount: 65_536), !chunk.isEmpty {
+            try Task.checkCancellation()
+            bytes += chunk.count
+            guard bytes <= 100 * 1024 * 1024 else { throw URLError(.dataLengthExceedsMaximum) }
+            hash.update(data: chunk)
+        }
+        let actual = hash.finalize().map { String(format: "%02x", $0) }.joined()
+        guard bytes > 0, actual == expected else { throw URLError(.cannotDecodeContentData) }
+    }
+}
+
 enum PrivateWorkerClient {
     struct MatchRequest: Encodable {
         struct Recording: Encodable {
@@ -425,7 +450,8 @@ enum PrivateWorkerClient {
             job = compatible
         }
         if ["queued", "running"].contains(job.state) { throw PrivateWorkerLookupError.pending }
-        guard job.state == "ready", [".mp3", ".m4a"].contains(job.fileExtension ?? "") else { return nil }
+        guard job.state == "ready", [".mp3", ".m4a"].contains(job.fileExtension ?? ""),
+              PrivateWorkerArtifactIntegrity.validDigest(job.artifactSHA256) else { return nil }
         return job
     }
 
@@ -433,8 +459,10 @@ enum PrivateWorkerClient {
                          allowsCellular: Bool, in session: URLSession) async throws -> URL {
         guard job.state == "ready", let ext = job.fileExtension,
               [".mp3", ".m4a"].contains(ext) else { throw URLError(.cannotDecodeContentData) }
-        let request = try configuration.request("/v1/jobs/" + job.id.uuidString.lowercased() + "/audio",
-                                                allowsCellular: allowsCellular)
+        guard PrivateWorkerArtifactIntegrity.validDigest(job.artifactSHA256) else {
+            throw URLError(.cannotDecodeContentData)
+        }
+        let request = try configuration.downloadRequest(jobID: job.id, allowsCellular: allowsCellular)
         let (file, response) = try await session.download(for: request)
         do {
             try Task.checkCancellation()
@@ -444,6 +472,7 @@ enum PrivateWorkerClient {
                   let bytes = try file.resourceValues(forKeys: [.fileSizeKey]).fileSize,
                   bytes > 0, bytes <= 100 * 1024 * 1024,
                   http.expectedContentLength == Int64(bytes) else { throw URLError(.badServerResponse) }
+            try PrivateWorkerArtifactIntegrity.verify(file, expected: job.artifactSHA256)
             return file
         } catch {
             try? FileManager.default.removeItem(at: file)

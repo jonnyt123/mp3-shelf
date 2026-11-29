@@ -236,3 +236,16 @@ same protocol and launch-agent configuration without starting a Mac service.
 The manager performs worker status and inventory polling outside its UI
 thread. macOS-specific launchd execution, app opening and device transfers
 must still be tested locally.
+
+### Artifact integrity upgrade
+
+Ready jobs publish a SHA-256 digest of the exact validated output bytes.
+Native manual and background imports require this digest and compare the
+complete staged file before publication. No digest of the permanent token
+is stored in the ticket. Older ready cache entries without a verified digest
+are marked failed during service recovery; retry them in the manager to
+regenerate validated output. Existing offline library files are untouched.
+Cancel and rediscover legacy native worker tickets lacking a digest after
+upgrading the service. Cached files with mismatching digests are rejected
+on restart. This detects corruption/substitution relative to the authenticated
+job status; it is not a substitute for trusting the private server.

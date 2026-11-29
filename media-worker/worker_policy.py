@@ -10,6 +10,8 @@ def migrate(conn: sqlite3.Connection, now: float) -> None:
     columns = {row[1] for row in conn.execute("PRAGMA table_info(jobs)")}
     if "last_access" not in columns:
         conn.execute("ALTER TABLE jobs ADD COLUMN last_access REAL")
+    if "artifact_sha256" not in columns:
+        conn.execute("ALTER TABLE jobs ADD COLUMN artifact_sha256 TEXT")
     conn.execute("UPDATE jobs SET last_access=? WHERE last_access IS NULL", (now,))
     conn.execute("CREATE INDEX IF NOT EXISTS jobs_state_access ON jobs(state,last_access)")
 
