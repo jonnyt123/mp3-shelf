@@ -1,0 +1,7 @@
+{
+  "kind": "compose",
+  "lane": "integration",
+  "sourceLane": "playback",
+  "source": "863f8831d2856e70e848fccd6f23ed36455b6ef2",
+  "message": "Compose editable shuffled recovery cycle and regression"
+}
