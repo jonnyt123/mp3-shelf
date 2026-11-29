@@ -149,7 +149,10 @@ enum SpotifyPlaylistSync {
         }
         // Older CSV imports can lack an authentic Spotify track link.
         // Include the known duration so remixes and previews remain distinct.
-        let length = wish.durationSeconds.map { String(Int($0.rounded())) } ?? "unknown"
+        let length = wish.durationSeconds.flatMap { seconds -> String? in
+            guard seconds.isFinite, seconds > 0, seconds <= 86_400 else { return nil }
+            return String(Int(seconds.rounded()))
+        } ?? "unknown"
         return "metadata:\(MusicMatching.key(wish.title)):\(MusicMatching.key(wish.artist)):\(length)"
     }
 

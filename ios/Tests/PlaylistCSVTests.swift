@@ -268,6 +268,14 @@ enum PlaylistCSVTests {
                                      album: "Remastered", spotifyURL: nil, durationSeconds: 222.2)
         check(SpotifyPlaylistSync.merge(previous: [oldNoLink], latest: [newNoLink]).first?.id == oldNoLink.id,
               "CSV-origin entries use artist/title/duration for stable sync identity")
+        for invalidDuration in [Double.nan, Double.infinity, -1, Double.greatestFiniteMagnitude] {
+            var invalidWish = oldNoLink
+            invalidWish.durationSeconds = invalidDuration
+            var unknownWish = oldNoLink
+            unknownWish.durationSeconds = nil
+            check(SpotifyPlaylistSync.identity(invalidWish) == SpotifyPlaylistSync.identity(unknownWish),
+                  "invalid persisted duration cannot crash playlist refresh")
+        }
         let alternateCut = PlaylistWish(title: "Unlinked Track", artist: "Band",
                                          album: "", spotifyURL: nil, durationSeconds: 20)
         check(SpotifyPlaylistSync.merge(previous: [oldNoLink], latest: [alternateCut]).first?.id != oldNoLink.id,
