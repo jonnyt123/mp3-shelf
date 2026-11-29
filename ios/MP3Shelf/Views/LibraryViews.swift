@@ -114,7 +114,9 @@ struct LibraryView: View {
             } label: {
                 Label("Clear song search", systemImage: "xmark.circle.fill")
                     .font(.subheadline.weight(.semibold))
-                    .frame(minHeight: 44, alignment: .leading)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(minWidth: 44, maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                    .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
             .foregroundStyle(ShelfTheme.accent)
