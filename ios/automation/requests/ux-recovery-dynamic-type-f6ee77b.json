@@ -1,0 +1,18 @@
+{
+  "kind": "edit",
+  "lane": "ux",
+  "parent": "f6ee77b5028ff486460e1747dab4e259c3fb5c4c",
+  "message": "Stack playback recovery actions at accessibility text sizes",
+  "edits": [
+    {
+      "path": "ios/MP3Shelf/Views/MainView.swift",
+      "before": "struct PlaybackErrorBanner: View {\n    @EnvironmentObject private var playback: PlaybackController",
+      "after": "struct PlaybackErrorBanner: View {\n    @EnvironmentObject private var playback: PlaybackController\n    @Environment(\\.dynamicTypeSize) private var dynamicTypeSize"
+    },
+    {
+      "path": "ios/MP3Shelf/Views/MainView.swift",
+      "before": "                ViewThatFits(in: .horizontal) {\n                    HStack {\n                        retryButton\n                        Spacer(minLength: 12)\n                        dismissButton\n                    }\n                    VStack(alignment: .leading, spacing: 4) {\n                        retryButton\n                        dismissButton\n                    }\n                }",
+      "after": "                let layout = dynamicTypeSize.isAccessibilitySize\n                    ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4))\n                    : AnyLayout(HStackLayout(spacing: 12))\n                layout {\n                    retryButton\n                    if !dynamicTypeSize.isAccessibilitySize { Spacer(minLength: 12) }\n                    dismissButton\n                }"
+    }
+  ]
+}
