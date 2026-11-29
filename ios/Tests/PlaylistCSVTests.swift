@@ -98,6 +98,20 @@ enum PlaylistCSVTests {
                                      album: owned.album, spotifyURL: nil, durationSeconds: 12)
         check(MusicMatching.reusableOfflineTrack(for: savedWish, in: [owned])?.id == owned.id,
               "already downloaded identical recording can satisfy a second playlist")
+        for invalid in [0.0, -1.0, 86_401.0, Double.nan, Double.infinity] {
+            var invalidWish = savedWish
+            invalidWish.durationSeconds = invalid
+            let invalidTrack = MusicTrack(title: owned.title, artist: owned.artist, album: owned.album,
+                                          fileName: "invalid.mp3", originalFileName: "invalid.mp3", duration: invalid)
+            check(MusicMatching.reusableOfflineTrack(for: invalidWish, in: [invalidTrack]) == nil,
+                  "invalid durations cannot establish offline recording identity")
+        }
+        let shortWish = PlaylistWish(title: owned.title, artist: owned.artist, album: owned.album,
+                                     spotifyURL: nil, durationSeconds: 2)
+        let zeroTrack = MusicTrack(title: owned.title, artist: owned.artist, album: owned.album,
+                                   fileName: "zero.mp3", originalFileName: "zero.mp3", duration: 0)
+        check(MusicMatching.reusableOfflineTrack(for: shortWish, in: [zeroTrack]) == nil,
+              "zero-length local media cannot satisfy a short recording request")
         let wrongDuration = PlaylistWish(title: owned.title, artist: owned.artist,
                                          album: owned.album, spotifyURL: nil,
                                          durationSeconds: 185)

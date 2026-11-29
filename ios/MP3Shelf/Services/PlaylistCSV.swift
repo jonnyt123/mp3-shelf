@@ -201,6 +201,8 @@ enum MusicMatching {
         let durationCompatible = library.filter { track in
             guard let expected = wish.durationSeconds else { return true }
             return expected.isFinite && track.duration.isFinite &&
+                expected > 0 && expected <= 86_400 &&
+                track.duration > 0 && track.duration <= 86_400 &&
                 abs(track.duration - expected) <= 4
         }
         return matchingTrack(for: wish, in: durationCompatible)
