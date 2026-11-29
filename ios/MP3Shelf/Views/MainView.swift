@@ -240,9 +240,13 @@ struct EmptyShelfView: View {
         VStack(spacing: 14) {
             PremiumIcon(symbol: symbol, color: ShelfTheme.mint, size: 68)
                 .padding(.bottom, 3)
+                .accessibilityHidden(true)
             Text(title)
                 .font(.system(.title3, design: .rounded, weight: .bold))
                 .foregroundStyle(.white)
+                .multilineTextAlignment(.center)
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityAddTraits(.isHeader)
             Text(subtitle)
                 .multilineTextAlignment(.center)
                 .foregroundStyle(ShelfTheme.subdued)
