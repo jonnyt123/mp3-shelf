@@ -1,0 +1,18 @@
+{
+  "kind": "edit",
+  "lane": "downloads",
+  "parent": "dcd00facd200991046588b62cc170a5b40ec7e36",
+  "message": "Reject malformed Spotify HTTP-date retry delays",
+  "edits": [
+    {
+      "path": "ios/MP3Shelf/Services/SpotifyService.swift",
+      "before": "        guard let date = formatter.date(from: trimmed) else { return nil }",
+      "after": "        // DateFormatter accepts some noncanonical spellings even in strict mode.\n        // Round-trip the IMF-fixdate to reject malformed server delays.\n        guard let date = formatter.date(from: trimmed),\n              formatter.string(from: date) == trimmed else { return nil }"
+    },
+    {
+      "path": "ios/Tests/SpotifyRetryAfterPolicyTests.swift",
+      "before": "expect(formatter.string(from: now.addingTimeInterval(4)), 4)",
+      "after": "expect(formatter.string(from: now.addingTimeInterval(4)), 4)\nexpect(\"Tue, 14 Nov 2023 22:13:24 GMT\", 4)\nexpect(\"Mon, 14 Nov 2023 22:13:24 GMT\", nil)\nexpect(\"Tue, 14 Nov 2023 22:13:24 GMT trailing\", nil)"
+    }
+  ]
+}
