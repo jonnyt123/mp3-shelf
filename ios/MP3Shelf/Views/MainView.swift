@@ -278,7 +278,8 @@ struct PlaybackErrorBanner: View {
             playback.retryFailedPlayback()
         } label: {
             Text("Retry")
-                .frame(minWidth: 44, minHeight: 44)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(minWidth: 44, maxWidth: dynamicTypeSize.isAccessibilitySize ? .infinity : nil, minHeight: 44, alignment: .leading)
                 .contentShape(Rectangle())
         }
         .accessibilityHint("Try playing the failed recording again")
@@ -289,7 +290,8 @@ struct PlaybackErrorBanner: View {
             playback.playbackError = nil
         } label: {
             Text("Dismiss")
-                .frame(minWidth: 44, minHeight: 44)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(minWidth: 44, maxWidth: dynamicTypeSize.isAccessibilitySize ? .infinity : nil, minHeight: 44, alignment: .leading)
                 .contentShape(Rectangle())
         }
         .accessibilityHint("Hide the playback error")
