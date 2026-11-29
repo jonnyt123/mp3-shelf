@@ -1,0 +1,23 @@
+{
+  "kind": "edit",
+  "lane": "product",
+  "parent": "cdaf4ed9422d1b6c2bf030c7f1ce40144fc8b3c6",
+  "message": "Support colon-separated LRC fractional timestamps",
+  "edits": [
+    {
+      "path": "ios/MP3Shelf/Services/LyricsParser.swift",
+      "before": "(?:\\.(\\d{1,3}))?",
+      "after": "(?:[.:](\\d{1,3}))?"
+    },
+    {
+      "path": "ios/Tests/LyricsParserTests.swift",
+      "before": "        print(\"Lyrics parsing tests passed\")",
+      "after": "        let colonFractions = LyricsParser.parse(\"[00:01:25]First\\n[00:02:125]Second\\n[00:03.5]Third\")\n        expect(colonFractions.map(\\.time) == [1.25, 2.125, 3.5], \"colon fractional timestamps interoperate with dot timestamps\")\n        print(\"Lyrics parsing tests passed\")"
+    }
+  ],
+  "origin": {
+    "kind": "scheduled",
+    "slot": "202611292248",
+    "runId": "52aa2935-6f30-8332-9039-b6a00265a849"
+  }
+}
