@@ -339,8 +339,12 @@ final class SpotifyService: NSObject, ObservableObject {
         let trimmed = value.trimmingCharacters(in: CharacterSet(charactersIn: " \t"))
         // HTTP delta-seconds is one or more ASCII digits, not a signed integer.
         if !trimmed.isEmpty, trimmed.utf8.allSatisfy({ (48...57).contains($0) }) {
-            guard let seconds = Int(trimmed) else { return nil }
-            return (0...10).contains(seconds) ? max(1, seconds) : nil
+            // Ignore leading zeroes before conversion so valid padded delays
+            // cannot overflow an integer parser.
+            let significant = trimmed.drop(while: { $0 == "0" })
+            if significant.isEmpty { return 1 }
+            guard significant.count <= 2, let seconds = Int(significant), seconds <= 10 else { return nil }
+            return max(1, seconds)
         }
         // IMF-fixdate is exactly 29 ASCII bytes. Reject oversized or non-ASCII
         // input before invoking Foundation's date parser.
