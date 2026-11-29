@@ -269,15 +269,25 @@ struct PlaybackErrorBanner: View {
     @EnvironmentObject private var playback: PlaybackController
 
     private var retryButton: some View {
-        Button("Retry") { playback.retryFailedPlayback() }
-            .frame(minHeight: 44)
-            .accessibilityHint("Try playing the failed recording again")
+        Button {
+            playback.retryFailedPlayback()
+        } label: {
+            Text("Retry")
+                .frame(minWidth: 44, minHeight: 44)
+                .contentShape(Rectangle())
+        }
+        .accessibilityHint("Try playing the failed recording again")
     }
 
     private var dismissButton: some View {
-        Button("Dismiss") { playback.playbackError = nil }
-            .frame(minHeight: 44)
-            .accessibilityHint("Hide the playback error")
+        Button {
+            playback.playbackError = nil
+        } label: {
+            Text("Dismiss")
+                .frame(minWidth: 44, minHeight: 44)
+                .contentShape(Rectangle())
+        }
+        .accessibilityHint("Hide the playback error")
     }
 
     var body: some View {
