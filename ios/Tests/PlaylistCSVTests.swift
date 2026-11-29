@@ -23,8 +23,8 @@ enum PlaylistCSVTests {
         let timed = try PlaylistCSV.parse(Data(timedCSV.utf8))
         check(timed.map(\.durationSeconds) == [185.5, 28, nil, nil, nil, 42.25, nil],
               "CSV preserves explicit duration units and rejects conflicting or invalid evidence")
-        let ambiguousDuration = try PlaylistCSV.parse(Data("Title,Artist,Duration\nSong,Artist,180\n".utf8))
-        check(ambiguousDuration.first?.durationSeconds == nil, "CSV does not guess unspecified duration units")
+        let unspecifiedDurationRows = try PlaylistCSV.parse(Data("Title,Artist,Duration\nSong,Artist,180\n".utf8))
+        check(unspecifiedDurationRows.first?.durationSeconds == nil, "CSV does not guess unspecified duration units")
 
         let namespace = UUID(uuidString: "12345678-1234-5678-9ABC-123456789ABC")!
         let appleSong = AppleMusicTrackSnapshot(id: 10, title: " First ", artist: "Band, Inc.", album: "Album", duration: 201.5)
