@@ -1227,10 +1227,14 @@ struct PlaybackQueueSheet: View {
                             .premiumCard()
                             .accessibilityElement(children: .combine)
                             .accessibilityFocused($noMatchesFocused)
-                            Button("Clear search") { clearQueueSearch() }
-                                .frame(minHeight: 44)
-                                .foregroundStyle(ShelfTheme.accent)
-                                .accessibilityHint("Show all queued songs without changing their order")
+                            Button(action: clearQueueSearch) {
+                                Text("Clear search")
+                                    .fixedSize(horizontal: false, vertical: true)
+                                    .frame(minWidth: 44, maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                                    .contentShape(Rectangle())
+                            }
+                            .foregroundStyle(ShelfTheme.accent)
+                            .accessibilityHint("Show all queued songs without changing their order")
                         } else {
                             if !query.isEmpty {
                                 HStack(alignment: .center, spacing: 12) {
