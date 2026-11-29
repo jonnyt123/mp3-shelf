@@ -10,7 +10,7 @@ from pathlib import Path
 from tkinter import filedialog, messagebox, ttk
 from contextlib import closing
 
-from stage_asset import stage
+from stage_asset import stage, batch_stage, edit_metadata
 from manager_support import HOME, load_token, registered, start_service, stop_service, api
 
 
@@ -66,6 +66,8 @@ class Manager:
             fields.columnconfigure(index, weight=1)
         self.add_button = ttk.Button(frame, text="Choose and approve local audio…", command=self.add_asset)
         self.add_button.pack(anchor="w", pady=8)
+        ttk.Button(frame, text="Import reviewed CSV batch…", command=self.add_batch).pack(anchor="w")
+        ttk.Button(frame, text="Edit selected metadata (worker stopped)", command=self.edit_selected).pack(anchor="w")
         filters = ttk.Frame(frame)
         filters.pack(fill="x")
         self.asset_filter = tk.StringVar()
@@ -114,7 +116,9 @@ class Manager:
     def run_task(self, work, success):
         try:
             work()
-            self.operation_result = success
+            self.operation_result = getattr(self, "batch_notice", success)
+            if hasattr(self, "batch_notice"):
+                del self.batch_notice
         except Exception as error:
             self.operation_result = str(error)[:300]
 
@@ -162,8 +166,39 @@ class Manager:
             self.window.clipboard_append(self.token)
             self.notice.set("Token copied. Never share it publicly.")
 
+    def add_batch(self):
+        if self.staging or self.operation is not None:
+            return
+        source = filedialog.askopenfilename(title="Choose reviewed audio CSV", filetypes=[("CSV", "*.csv")])
+        if not source or not messagebox.askyesno("Approve batch", "Confirm every listed recording is correctly identified and authorized for processing. Maximum 100 rows."):
+            return
+        def work():
+            results = batch_stage(Path(source), HOME / "assets")
+            accepted = sum(asset is not None for _, asset, _ in results)
+            failures = [str(row) for row, asset, _ in results if asset is None]
+            self.batch_notice = f"Accepted or reused {accepted}/{len(results)} recordings."
+            if failures:
+                self.batch_notice += " Rejected data rows: " + ", ".join(failures)
+        self.task(work, "Batch completed.")
+
+    def edit_selected(self):
+        chosen = self.assets.selection()
+        if not chosen or self.staging or self.operation is not None:
+            return
+        try:
+            title, artist, album, duration = (self.fields[k].get() for k in ("title", "artist", "album", "duration"))
+            duration = float(duration)
+        except ValueError:
+            messagebox.showerror("Metadata required", "Fill the exact metadata fields above.")
+            return
+        if not messagebox.askyesno("Correct approved metadata?", "The worker must be stopped and all jobs for this asset removed. Confirm the new metadata identifies the same authorized recording."):
+            return
+        asset = chosen[0]
+        self.task(lambda: edit_metadata(HOME / "assets", HOME / "data", asset,
+                                        title, artist, album, duration), "Approved metadata updated.")
+
     def add_asset(self):
-        if self.staging:
+        if self.staging or self.operation is not None:
             return
         try:
             title, artist, album, duration = (self.fields[k].get() for k in ("title", "artist", "album", "duration"))

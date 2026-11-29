@@ -253,3 +253,16 @@ job status; it is not a substitute for trusting the private server.
 The Mac manager now supports title/artist filtering, a state filter on jobs,
 and explicit original-quality or MP3 output selection. These filters change
 only the view, never the approved inventory or processing queue.
+
+### Bulk approved library management
+
+Import a reviewed UTF-8 CSV with columns path,title,artist,album,duration
+in that order (maximum 100 rows). Paths must be relative to the CSV folder.
+Confirm every recording's identity and authorization before importing.
+Identical audio and metadata reuse the existing asset; conflicting metadata
+or ambiguous recordings are rejected. Failed rows are reported separately.
+For metadata corrections, stop the worker, remove its existing jobs for the
+selected asset, enter the corrected fields and choose Edit selected metadata.
+The audio bytes are unchanged; the manifest is replaced atomically under
+exclusive worker and inventory locks. Never edit an approved asset in place
+while the service is running. Existing offline iPhone recordings are unaffected.

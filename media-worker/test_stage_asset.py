@@ -5,7 +5,7 @@ import unittest
 from pathlib import Path
 
 from service import digest
-from stage_asset import stage
+from stage_asset import stage, batch_stage, edit_metadata
 
 
 class StageTests(unittest.TestCase):
@@ -23,13 +23,32 @@ class StageTests(unittest.TestCase):
         metadata = json.loads((self.assets / (asset + ".json")).read_text())
         self.assertEqual(metadata["sha256"], digest(self.audio))
         self.assertEqual((self.assets / (asset + ".audio")).read_bytes(), self.audio.read_bytes())
-        self.assertEqual(len(list(self.assets.iterdir())), 2)
+        self.assertEqual(len(list(self.assets.glob('*.json'))), 1)
+        self.assertEqual(len(list(self.assets.glob('*.audio'))), 1)
+
+    def test_duplicate_and_offline_edit(self):
+        first = stage(self.audio, self.assets, "Song", "Artist", "Album", 3)
+        self.assertEqual(stage(self.audio, self.assets, "Song", "Artist", "Album", 3), first)
+        with self.assertRaises(ValueError):
+            stage(self.audio, self.assets, "Different", "Artist", "Album", 3)
+        edit_metadata(self.assets, self.root / "data", first, "Corrected", "Artist", "Album", 3)
+        self.assertEqual(json.loads((self.assets / (first + ".json")).read_text())["title"], "Corrected")
+        self.assertEqual(stage(self.audio, self.assets, "Corrected", "Artist", "Album", 3), first)
+
+    def test_batch_reuses_duplicate_and_reports_rejection(self):
+        csv_path = self.root / "batch.csv"
+        csv_path.write_text("path,title,artist,album,duration\nsource.m4a,Song,Artist,Album,3\nsource.m4a,Song,Artist,Album,3\nmissing.m4a,Missing,Artist,Album,3\n")
+        results = batch_stage(csv_path, self.assets)
+        self.assertEqual(results[0][1], results[1][1])
+        self.assertIsNone(results[2][1])
+        self.assertIsNotNone(results[2][2])
 
     def test_mismatch_and_oversized_manifest_publish_nothing(self):
         for title, duration in [("Song", 12), ("\U0001f600" * 1024, 3)]:
             with self.assertRaises(ValueError):
                 stage(self.audio, self.assets, title, "Artist", "Album", duration)
-            self.assertEqual(list(self.assets.iterdir()), [])
+            self.assertEqual(list(self.assets.glob('*.json')), [])
+            self.assertEqual(list(self.assets.glob('*.audio')), [])
 
     def test_symlink_and_invalid_metadata(self):
         alias = self.root / "alias.m4a"
