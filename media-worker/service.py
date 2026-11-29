@@ -6,6 +6,7 @@ import hmac
 import json
 import os
 import re
+import shutil
 import sqlite3
 import threading
 import time
@@ -89,7 +90,7 @@ class Jobs:
                 raise ValueError()
             if not isinstance(metadata["sha256"], str) or not re.fullmatch("[0-9a-f]{64}", metadata["sha256"]):
                 raise ValueError()
-        except (ValueError, TypeError, KeyError, UnicodeError):
+        except (ValueError, TypeError, KeyError, UnicodeError, OverflowError):
             raise RequestError(422, "invalid approved asset manifest") from None
         return source, metadata
 
@@ -133,7 +134,7 @@ class Jobs:
         if row["state"] != "ready" or row["suffix"] not in FORMATS.values():
             raise RequestError(409, "audio not ready")
         path = self.outputs / (row["id"] + row["suffix"])
-        if not path.is_file() or path.is_symlink():
+        if not path.is_file() or path.is_symlink() or not 0 < path.stat().st_size <= MAX_BYTES:
             raise RequestError(409, "audio no longer available")
         return path
 
@@ -151,12 +152,24 @@ class Jobs:
 
     def recover(self):
         # Called under exclusive process lock before any worker starts.
+        # TemporaryDirectory cannot clean up after a forced process kill.
+        for abandoned in self.outputs.glob(".media-*"):
+            if abandoned.is_symlink():
+                abandoned.unlink()
+            elif abandoned.is_dir():
+                shutil.rmtree(abandoned)
         with self.db() as conn:
             conn.execute("BEGIN IMMEDIATE")
             for row in conn.execute("SELECT id FROM jobs WHERE state='running'"):
                 for suffix in FORMATS.values():
                     (self.outputs / (row["id"] + suffix)).unlink(missing_ok=True)
             conn.execute("UPDATE jobs SET state='queued', suffix=NULL WHERE state='running'")
+            for row in conn.execute("SELECT id, suffix FROM jobs WHERE state='ready'").fetchall():
+                path = self.outputs / (row["id"] + (row["suffix"] or ""))
+                if (row["suffix"] not in FORMATS.values() or path.is_symlink()
+                        or not path.is_file() or not 0 < path.stat().st_size <= MAX_BYTES):
+                    conn.execute("UPDATE jobs SET state='failed', error=? WHERE id=?",
+                                 ("Cached audio is missing or invalid; delete and resubmit the job.", row["id"]))
 
     def work_once(self):
         with self.db() as conn:

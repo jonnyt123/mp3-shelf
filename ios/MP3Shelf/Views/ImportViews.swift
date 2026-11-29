@@ -247,6 +247,7 @@ private struct PrivateMediaWorkerView: View {
     @State private var job: WorkerJobResponse?
     @State private var notice = ""
     @State private var busy = false
+    @State private var workerTask: Task<Void, Never>?
 
     var body: some View {
         Form {
@@ -298,6 +299,11 @@ private struct PrivateMediaWorkerView: View {
         .navigationTitle("Media worker")
         .navigationBarTitleDisplayMode(.inline)
         .disabled(busy || library.isImporting)
+        .onDisappear {
+            workerTask?.cancel()
+            token = ""
+            job = nil
+        }
         .onChange(of: origin) { _ in job = nil }
         .onChange(of: jobID) { _ in
             if job?.id != UUID(uuidString: jobID) { job = nil }
@@ -330,8 +336,8 @@ private struct PrivateMediaWorkerView: View {
         guard !busy else { return }
         busy = true
         notice = ""
-        Task {
-            defer { busy = false }
+        workerTask = Task {
+            defer { busy = false; workerTask = nil }
             let session = URLSession(configuration: .ephemeral, delegate: WorkerRejectRedirects(), delegateQueue: nil)
             defer { session.invalidateAndCancel() }
             do {
@@ -346,6 +352,7 @@ private struct PrivateMediaWorkerView: View {
                     request = try self.request("/v1/jobs/" + id.uuidString.lowercased())
                 }
                 let (data, response) = try await session.data(for: request)
+                try Task.checkCancellation()
                 guard let http = response as? HTTPURLResponse,
                       [200, 202].contains(http.statusCode), http.url == request.url,
                       data.count <= 8192 else { throw URLError(.badServerResponse) }
@@ -381,6 +388,7 @@ private struct PrivateMediaWorkerView: View {
                 notice = try library.importWorkerArtifact(from: file,
                     extensionName: String(ext.dropFirst()), matching: wish).description
             } catch {
+                guard !Task.isCancelled else { return }
                 notice = "The private worker request or audio validation failed. Check the HTTPS address, access token, job ID and server status."
             }
         }

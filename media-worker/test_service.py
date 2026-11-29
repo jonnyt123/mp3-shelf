@@ -101,8 +101,12 @@ class ServiceTests(unittest.TestCase):
             conn.execute("UPDATE jobs SET state='running' WHERE id=?", (job["id"],))
         partial = self.jobs.outputs / (job["id"] + ".mp3")
         partial.write_bytes(b"interrupted")
+        abandoned = self.jobs.outputs / ".media-abandoned"
+        abandoned.mkdir()
+        (abandoned / "audio.mp3").write_bytes(b"partial")
         restarted = Jobs(self.root / "data", self.assets)
         restarted.recover()
+        self.assertFalse(abandoned.exists())
         self.assertFalse(partial.exists())
         self.assertEqual(restarted.status(job["id"])["state"], "queued")
         self.assertTrue(restarted.work_once())
@@ -113,6 +117,15 @@ class ServiceTests(unittest.TestCase):
         self.assertTrue(restarted.work_once())
         self.assertEqual(restarted.status(other["id"])["state"], "failed")
         self.assertEqual(self.call("/v1/jobs/" + other["id"] + "/audio")[0], 409)
+
+    def test_missing_cache_is_not_reported_ready_after_restart(self):
+        job = self.submit()
+        self.assertTrue(self.jobs.work_once())
+        self.jobs.artifact(job["id"]).unlink()
+        restarted = Jobs(self.root / "data", self.assets)
+        restarted.recover()
+        self.assertEqual(restarted.status(job["id"])["state"], "failed")
+        self.assertEqual(self.call("/v1/jobs/" + job["id"] + "/audio")[0], 409)
 
     def test_capacity_and_invalid_requests(self):
         self.assertEqual(self.call("/v1/jobs", "POST", {"asset_id": "../secret", "output": "mp3"})[0], 400)
