@@ -51,7 +51,7 @@ struct PremiumEyebrow: View {
     var color: Color = ShelfTheme.mint
     var body: some View {
         Text(title.uppercased())
-            .font(.system(size: 11, weight: .heavy, design: .rounded))
+            .font(.system(.caption2, design: .rounded, weight: .heavy))
             .tracking(2.0)
             .foregroundStyle(color)
     }
