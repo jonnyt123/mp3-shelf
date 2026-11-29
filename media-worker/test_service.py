@@ -203,6 +203,20 @@ class ServiceTests(unittest.TestCase):
             urlopen(Request(self.base + path, headers={"Authorization": header}, method="DELETE"), timeout=5)
         self.assertEqual(failure.exception.code, 401)
 
+    def test_operator_job_controls(self):
+        job = self.submit()
+        path = "/v1/jobs/" + job["id"]
+        self.assertEqual(self.call(path + "/cancel", "POST", authenticated=False)[0], 401)
+        self.assertEqual(self.call(path + "/retry", "POST")[0], 409)
+        self.assertEqual(self.call(path + "/cancel", "POST")[0], 200)
+        self.assertEqual(self.jobs.status(job["id"])["state"], "failed")
+        self.assertFalse(self.jobs.work_once())
+        self.assertEqual(self.call(path + "/retry", "POST")[0], 200)
+        self.assertTrue(self.jobs.work_once())
+        self.assertEqual(self.jobs.status(job["id"])["state"], "ready")
+        self.assertEqual(self.call(path + "/cancel", "POST")[0], 409)
+        self.assertEqual(self.call(path + "/retry", "POST")[0], 409)
+
     def test_capacity_and_invalid_requests(self):
         self.assertEqual(self.call("/v1/jobs", "POST", {"asset_id": "../secret", "output": "mp3"})[0], 400)
         self.assertEqual(self.call("/v1/jobs", "POST", {"asset_id": str(uuid.uuid4()), "output": "mp3"})[0], 404)

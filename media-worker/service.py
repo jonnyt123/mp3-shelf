@@ -218,6 +218,27 @@ class Jobs:
                 (self.outputs / (job_id + suffix)).unlink(missing_ok=True)
             conn.execute("DELETE FROM jobs WHERE id=?", (job_id,))
 
+    def change_job(self, job_id, action):
+        with self.db() as conn:
+            conn.execute("BEGIN IMMEDIATE")
+            row = conn.execute("SELECT * FROM jobs WHERE id=?", (identifier(job_id),)).fetchone()
+            if not row:
+                raise RequestError(404, "job not found")
+            if action == "cancel" and row["state"] == "queued":
+                conn.execute("UPDATE jobs SET state='failed', error=?, last_access=? WHERE id=?",
+                             ("Cancelled by operator", time.time(), job_id))
+            elif action == "retry" and row["state"] == "failed":
+                if conn.execute("SELECT count(*) FROM jobs WHERE state IN ('queued','running')").fetchone()[0] >= MAX_ACTIVE:
+                    raise RequestError(429, "active job capacity reached")
+                # Same manifest and asset hash will be checked again by worker.
+                for suffix in FORMATS.values():
+                    (self.outputs / (job_id + suffix)).unlink(missing_ok=True)
+                conn.execute("UPDATE jobs SET state='queued', error=NULL, suffix=NULL, last_access=? WHERE id=?",
+                             (time.time(), job_id))
+            else:
+                raise RequestError(409, "job state does not permit this operation")
+        return self.status(job_id)
+
     def evict_expired(self):
         with self.db() as conn:
             conn.execute("BEGIN IMMEDIATE")
@@ -360,6 +381,10 @@ class Handler(BaseHTTPRequestHandler):
             result = (self.server.jobs.submit(body["asset_id"], body["output"]) if self.path == "/v1/jobs"
                       else self.server.jobs.match_and_submit(body["recording"], body["output"]))
             self.reply(202, result)
+            return
+        control = re.fullmatch(r"/v1/jobs/([0-9a-f-]{36})/(cancel|retry)", self.path)
+        if control and self.command == "POST":
+            self.reply(200, self.server.jobs.change_job(*control.groups()))
             return
         match = re.fullmatch(r"/v1/jobs/([0-9a-f-]{36})(/audio)?", self.path)
         if not match:

@@ -212,3 +212,20 @@ capability from saved Keychain configuration. Existing legacy transfers may
 still carry the previous bearer until they finish or are cancelled; cancel
 and resubmit those transfers when upgrading. A server upgrade is required
 before using the new native client. Clock synchronization is required.
+
+## Standalone local Mac application
+
+After preparing Python/Tk with the existing launcher, double-click
+Build-Worker-App.command. It copies the manager and worker code into a local
+MP3 Shelf Worker.app in ~/Applications, without bundling Python or FFmpeg.
+Existing app bundles are not overwritten. The app uses a user-level launchd
+agent: Start leaves the worker running after the manager closes; Start at
+login is explicit and optional. Stop removes the agent and disables login
+startup. The agent contains no token; the worker loads its owner-only token
+file at launch. A stopped or failed launchd service can be unregistered with
+Stop before restarting. Do not move the app bundle while its agent is active.
+The manager lists approved files, submits selected recordings, shows jobs,
+copies job UUIDs, cancels queued jobs, retries failed jobs and deletes terminal
+jobs. Running jobs finish before graceful service shutdown; individual running
+job cancellation is intentionally not provided. This local app is not signed,
+notarized, self-contained or yet verified on macOS.

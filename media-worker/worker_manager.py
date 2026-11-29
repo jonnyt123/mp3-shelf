@@ -1,9 +1,7 @@
 """Private operator GUI. No remote ingestion or public networking."""
 import json
 import os
-import secrets
 import sqlite3
-import stat
 import subprocess
 import sys
 import threading
@@ -13,27 +11,7 @@ from tkinter import filedialog, messagebox, ttk
 from contextlib import closing
 
 from stage_asset import stage
-
-ROOT = Path(__file__).resolve().parent
-HOME = Path.home() / "Library/Application Support/MP3 Shelf Worker"
-
-
-def load_token(path):
-    try:
-        fd = os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY | os.O_NOFOLLOW, 0o600)
-    except FileExistsError:
-        pass
-    else:
-        with os.fdopen(fd, "w") as handle:
-            handle.write(secrets.token_urlsafe(48))
-    with os.fdopen(os.open(path, os.O_RDONLY | os.O_NOFOLLOW), "r") as handle:
-        info = os.fstat(handle.fileno())
-        if not stat.S_ISREG(info.st_mode) or info.st_uid != os.getuid() or info.st_mode & 0o077:
-            raise ValueError("Unsafe token file")
-        token = handle.read(1024).strip()
-    if len(token) < 32 or not token.isascii() or any(c.isspace() for c in token):
-        raise ValueError("Invalid token")
-    return token
+from manager_support import HOME, load_token, registered, start_service, stop_service, api
 
 
 def snapshot(database):
@@ -47,7 +25,9 @@ def snapshot(database):
 class Manager:
     def __init__(self, window):
         self.window = window
-        self.child = None
+        self.managed = False
+        self.ready = False
+        self.operation = None
         self.staging = False
         self.closing = False
         for folder in (HOME, HOME / "assets", HOME / "data"):
@@ -56,8 +36,8 @@ class Manager:
         self.status = tk.StringVar(value="Checking worker…")
         self.notice = tk.StringVar(value="Local HTTP only. Configure private HTTPS separately.")
         window.title("MP3 Shelf • Private Worker")
-        window.geometry("820x580")
-        window.minsize(640, 440)
+        window.geometry("980x760")
+        window.minsize(760, 580)
         frame = ttk.Frame(window, padding=18)
         frame.pack(fill="both", expand=True)
         ttk.Label(frame, text="MP3 Shelf Worker", font=("TkDefaultFont", 22, "bold")).pack(anchor="w")
@@ -68,6 +48,8 @@ class Manager:
         self.start_button.pack(side="left")
         self.stop_button = ttk.Button(controls, text="Stop", command=self.stop)
         self.stop_button.pack(side="left", padx=6)
+        self.login = tk.BooleanVar(value=False)
+        ttk.Checkbutton(controls, text="Start at login", variable=self.login).pack(side="left", padx=6)
         ttk.Button(controls, text="Copy access token", command=self.copy_token).pack(side="left")
         ttk.Button(controls, text="Open approved audio folder", command=lambda: subprocess.Popen(
             ["/usr/bin/open", str(HOME / "assets")])).pack(side="left", padx=6)
@@ -81,31 +63,76 @@ class Manager:
             fields.columnconfigure(index, weight=1)
         self.add_button = ttk.Button(frame, text="Choose and approve local audio…", command=self.add_asset)
         self.add_button.pack(anchor="w", pady=8)
-        ttk.Label(frame, text="Processing jobs", font=("TkDefaultFont", 14, "bold")).pack(anchor="w")
+        self.assets = ttk.Treeview(frame, columns=("title", "artist", "duration"), show="headings", height=5)
+        for key, width in (("title", 260), ("artist", 180), ("duration", 100)):
+            self.assets.heading(key, text=key.capitalize())
+            self.assets.column(key, width=width)
+        self.assets.pack(fill="x", pady=5)
+        ttk.Button(frame, text="Process selected approved recording as MP3", command=self.submit_asset).pack(anchor="w")
+        ttk.Label(frame, text="Processing jobs", font=("TkDefaultFont", 14, "bold")).pack(anchor="w", pady=(12, 0))
         self.jobs = ttk.Treeview(frame, columns=("title", "artist", "state", "format"), show="headings")
         for key, width in (("title", 200), ("artist", 160), ("state", 90), ("format", 80)):
             self.jobs.heading(key, text=key.capitalize())
             self.jobs.column(key, width=width)
         self.jobs.pack(fill="both", expand=True, pady=8)
-        ttk.Label(frame, textvariable=self.notice, wraplength=740).pack(anchor="w")
+        actions = ttk.Frame(frame)
+        actions.pack(fill="x")
+        for label, action in (("Cancel queued", "cancel"), ("Retry failed", "retry"), ("Delete finished", "delete")):
+            ttk.Button(actions, text=label, command=lambda a=action: self.job_action(a)).pack(side="left", padx=(0, 5))
+        ttk.Button(actions, text="Copy job ID", command=self.copy_job).pack(side="left")
+        ttk.Label(frame, textvariable=self.notice, wraplength=860).pack(anchor="w")
         self.window.protocol("WM_DELETE_WINDOW", self.close)
         self.refresh()
 
-    def start(self):
-        if self.child is not None and self.child.poll() is None:
+    def task(self, work, success):
+        if self.operation is not None:
             return
-        env = dict(os.environ, SHELF_WORKER_TOKEN=self.token, SHELF_WORKER_BIND="127.0.0.1",
-                   SHELF_WORKER_PORT="8765", SHELF_WORKER_DATA=str(HOME / "data"),
-                   SHELF_WORKER_ASSETS=str(HOME / "assets"))
-        with (HOME / "worker.log").open("ab") as log:
-            self.child = subprocess.Popen([sys.executable, str(ROOT / "service.py")],
-                                          env=env, stdout=log, stderr=log, start_new_session=True)
-        self.notice.set("Starting private worker. Keep this manager open.")
+        self.operation = threading.Thread(target=self.run_task, args=(work, success), daemon=False)
+        self.operation.start()
+
+    def run_task(self, work, success):
+        try:
+            work()
+            self.operation_result = success
+        except Exception as error:
+            self.operation_result = str(error)[:300]
+
+    def start(self):
+        if self.managed or self.ready:
+            return
+        login = self.login.get()
+        if login and not messagebox.askyesno("Start at login?", "Allow this private worker to start automatically at Mac login?"):
+            return
+        self.task(lambda: start_service(login), "Managed worker started. Closing this window leaves it running.")
 
     def stop(self):
-        if self.child is not None and self.child.poll() is None:
-            self.child.terminate()
-            self.notice.set("Stopping; active processing may take time to finish.")
+        if self.managed:
+            self.task(stop_service, "Managed worker stopped and login startup disabled.")
+
+    def submit_asset(self):
+        chosen = self.assets.selection()
+        if chosen:
+            asset = chosen[0]
+            self.task(lambda: api(self.token, "/v1/jobs", "POST",
+                                  {"asset_id": asset, "output": "mp3"}), "Processing job submitted.")
+
+    def job_action(self, action):
+        chosen = self.jobs.selection()
+        if not chosen:
+            return
+        job = chosen[0]
+        if action == "delete" and not messagebox.askyesno("Delete cached job?", "Delete this finished server job and cached audio? Offline iPhone copies are unaffected."):
+            return
+        path = "/v1/jobs/" + job
+        self.task(lambda: api(self.token, path if action == "delete" else path + "/" + action,
+                              "DELETE" if action == "delete" else "POST"), "Job updated.")
+
+    def copy_job(self):
+        selected = self.jobs.selection()
+        if selected:
+            self.window.clipboard_clear()
+            self.window.clipboard_append(selected[0])
+            self.notice.set("Job ID copied.")
 
     def copy_token(self):
         if messagebox.askyesno("Copy secret?", "The clipboard will contain the private bearer token. Clear it after setup."):
@@ -141,34 +168,64 @@ class Manager:
         self.stage_thread.start()
 
     def refresh(self):
-        alive = self.child is not None and self.child.poll() is None
+        if self.operation is not None and not self.operation.is_alive():
+            self.operation = None
+            self.notice.set(self.operation_result)
         if self.staging and not self.stage_thread.is_alive():
             self.staging = False
             self.add_button.configure(state="normal")
             self.notice.set(self.result)
         if self.closing:
-            if not alive and not self.staging:
+            if self.operation is None and not self.staging:
                 self.window.destroy()
                 return
         else:
-            self.start_button.configure(state="disabled" if alive else "normal")
-            self.stop_button.configure(state="normal" if alive else "disabled")
-            self.status.set("Worker process running • 127.0.0.1:8765" if alive else "Worker stopped (or managed elsewhere)")
+            # Read-only snapshots are bounded; preserve selection between refreshes.
+            try:
+                self.managed = registered()
+            except (OSError, subprocess.TimeoutExpired):
+                self.managed = False
+            try:
+                self.ready = api(self.token, "/v1/health").get("status") == "ready"
+            except Exception:
+                self.ready = False
+            self.start_button.configure(state="disabled" if self.managed or self.ready or self.operation else "normal")
+            self.stop_button.configure(state="normal" if self.managed and not self.operation else "disabled")
+            self.status.set("Private worker ready • 127.0.0.1:8765" if self.ready else
+                            "Managed worker starting or unavailable" if self.managed else "Worker stopped")
             try:
                 rows = snapshot(HOME / "data/jobs.sqlite3")
+                selected = self.jobs.selection()
                 self.jobs.delete(*self.jobs.get_children())
                 for id, metadata, state, output in rows:
                     self.jobs.insert("", "end", iid=id, values=(metadata["title"], metadata["artist"], state, output))
+                self.jobs.selection_set([id for id in selected if self.jobs.exists(id)])
+                selected_assets = self.assets.selection()
+                self.assets.delete(*self.assets.get_children())
+                for i, path in enumerate((HOME / "assets").glob("*.json")):
+                    if i >= 4096:
+                        break
+                    if path.is_symlink() or path.stat().st_size > 8192:
+                        continue
+                    try:
+                        import uuid
+                        if str(uuid.UUID(path.stem)) != path.stem:
+                            continue
+                        metadata = json.loads(path.read_text("utf-8"))
+                        self.assets.insert("", "end", iid=path.stem, values=(
+                            metadata["title"], metadata["artist"], metadata["duration"]))
+                    except (OSError, ValueError, KeyError, tk.TclError):
+                        continue
+                self.assets.selection_set([id for id in selected_assets if self.assets.exists(id)])
             except (OSError, sqlite3.Error, ValueError, KeyError):
                 pass
-        self.window.after(1500, self.refresh)
+        self.window.after(2500, self.refresh)
 
     def close(self):
         if self.closing:
             return
         self.closing = True
-        self.stop()
-        self.notice.set("Waiting for active work to finish before closing.")
+        self.notice.set("Closing manager; managed worker remains available.")
         self.start_button.configure(state="disabled")
         self.add_button.configure(state="disabled")
 
