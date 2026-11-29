@@ -6,6 +6,19 @@ import YouTubeKit
 actor NativeAudioEngine {
     static let shared = NativeAudioEngine()
     private var resolving = false
+    private var providerCircuit = RecordingProviderCircuit()
+
+    private func checkProviderAvailability() throws {
+        try Task.checkCancellation()
+        guard providerCircuit.mayAttempt(at: ProcessInfo.processInfo.systemUptime) else {
+            throw RecordingProviderCompatibilityFailure.coolingDown
+        }
+    }
+
+    private func recordProviderCompatibilityFailure() throws -> RecordingProviderCompatibilityFailure {
+        try Task.checkCancellation()
+        return providerCircuit.recordCompatibilityFailure(at: ProcessInfo.processInfo.systemUptime)
+    }
     private var resolutionWaiters: [(UUID, CheckedContinuation<Void, Error>)] = []
 
     private func acquireResolution() async throws {
@@ -82,6 +95,7 @@ actor NativeAudioEngine {
     }
 
     func search(for wish: PlaylistWish, allowsCellular: Bool) async throws -> [RecordingCandidate] {
+        try checkProviderAvailability()
         let connection = session(allowsCellular: allowsCellular)
         defer { connection.invalidateAndCancel() }
         var parts = URLComponents(string: "https://www.youtube.com/results")!
@@ -110,10 +124,12 @@ actor NativeAudioEngine {
         guard RecordingMatcher.validID(candidate.id) else { throw Failure.changedRecording }
         try await acquireResolution()
         defer { releaseResolution() }
+        // Recheck after waiting: an earlier resolution may have opened the circuit.
+        try checkProviderAvailability()
         let connection = session(allowsCellular: allowsCellular)
         defer { connection.invalidateAndCancel() }
         do {
-            return try await ShelfExtractionNetwork.$session.withValue(connection) {
+            let sources: [AudioCatalogMatch] = try await ShelfExtractionNetwork.$session.withValue(connection) {
                 try Task.checkCancellation()
                 let video = YouTube(videoID: candidate.id, methods: [.local])
                 guard let metadata = try await video.metadata,
@@ -143,9 +159,17 @@ actor NativeAudioEngine {
                         licenseURL: nil, sourceName: "MP3 Shelf matching · YouTube")
                 }
             }
+            try Task.checkCancellation()
+            providerCircuit.recordSuccess()
+            return sources
         } catch let error as YouTubeKitError {
             try Task.checkCancellation()
+            if RecordingProviderCircuit.isStructuralFailure(error.rawValue) {
+                throw try recordProviderCompatibilityFailure()
+            }
             throw Failure.extractionFailed(error.rawValue)
+        } catch is SignatureSolverError {
+            throw try recordProviderCompatibilityFailure()
         }
     }
 

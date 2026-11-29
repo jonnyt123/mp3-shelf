@@ -1495,6 +1495,7 @@ final class MusicLibrary: ObservableObject {
                                     try Task.checkCancellation()
                                     ownedDetails.append("Recording \(choice.id): \(error.localizedDescription)")
                                     if SourceLookupRetryPolicy.isTemporary(error) { recordingFailure = error }
+                                    if (error as? RecordingProviderCompatibilityFailure) == .coolingDown { break }
                                     excluded.insert(choice.id)
                                 }
                             }
@@ -1586,7 +1587,9 @@ final class MusicLibrary: ObservableObject {
                     guard hasCurrentSourceRequest(wish, for: playlistID) else { break }
                     let retryFailure = SourceLookupRetryPolicy.failureToRetry(
                         recordingFailure, hasCandidates: !candidates.isEmpty)
-                    if retryFailure != nil {
+                    if (retryFailure as? RecordingProviderCompatibilityFailure) == .coolingDown {
+                        details.append("Recording provider cooldown: preserving this song and the remaining playlist")
+                    } else if retryFailure != nil {
                         details.append("Recording lookup was interrupted; retrying with the existing five-attempt limit")
                     }
                     job.saveLookupDetails(details, for: wish.id)
@@ -1623,6 +1626,17 @@ final class MusicLibrary: ObservableObject {
                     job.lastError = error.localizedDescription
                 } catch is CancellationError {
                     break
+                } catch let failure as RecordingProviderCompatibilityFailure where failure == .coolingDown {
+                    guard job.isCurrent(in: discoveryJobs, at: index),
+                          BackgroundDiscoveryPolicy.canRecordLookupFailure(
+                            isCancelled: Task.isCancelled, isPaused: job.isPaused,
+                            networkAllowed: networkAllowsDiscovery(for: playlistID),
+                            backgroundWiFiOnly: backgroundWiFiOnly, onWiFi: isOnWiFi
+                          ) else { break }
+                    // No usable fallback: preserve the current wish without spending
+                    // another retry or falsely recording the remaining songs as misses.
+                    job.isPaused = true
+                    job.lastError = failure.localizedDescription
                 } catch {
                     guard job.isCurrent(in: discoveryJobs, at: index) else { break }
                     // A network handoff or user pause must not burn through

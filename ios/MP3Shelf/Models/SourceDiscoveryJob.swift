@@ -224,6 +224,56 @@ protocol SourceLookupRetryableError: Error {
     var shouldRetrySourceLookup: Bool { get }
 }
 
+/// A provider compatibility failure is different from an unavailable recording.
+enum RecordingProviderCompatibilityFailure: LocalizedError, SourceLookupRetryableError, Equatable {
+    case suspected, coolingDown
+
+    var shouldRetrySourceLookup: Bool { true }
+    var errorDescription: String? {
+        switch self {
+        case .suspected:
+            return "The recording provider returned an incompatible response. Trying other available sources."
+        case .coolingDown:
+            return "The recording provider is temporarily unavailable. Remaining songs are preserved. Wait five minutes before resuming, or import an audio file you have permission to use."
+        }
+    }
+}
+
+/// Process-wide, monotonic-time policy. Two structural failures within two
+/// minutes open a five-minute circuit; a successful resolution clears it.
+/// A failed probe after cooldown immediately reopens the circuit.
+struct RecordingProviderCircuit {
+    static let failureWindow: TimeInterval = 120
+    static let cooldown: TimeInterval = 300
+    private var firstFailureAt: TimeInterval?
+    private var cooldownUntil: TimeInterval?
+
+    static func isStructuralFailure(_ reason: String) -> Bool {
+        ["regexMatchError", "htmlParseError", "extractError"].contains(reason)
+    }
+
+    func mayAttempt(at uptime: TimeInterval) -> Bool {
+        guard let cooldownUntil else { return true }
+        return uptime >= cooldownUntil
+    }
+
+    mutating func recordCompatibilityFailure(at uptime: TimeInterval) -> RecordingProviderCompatibilityFailure {
+        if cooldownUntil != nil ||
+            firstFailureAt.map({ uptime - $0 <= Self.failureWindow }) == true {
+            cooldownUntil = uptime + Self.cooldown
+            firstFailureAt = nil
+            return .coolingDown
+        }
+        firstFailureAt = uptime
+        return .suspected
+    }
+
+    mutating func recordSuccess() {
+        firstFailureAt = nil
+        cooldownUntil = nil
+    }
+}
+
 enum SourceLookupRetryPolicy {
     static func isTemporary(_ error: Error) -> Bool {
         if let failure = error as? any SourceLookupRetryableError {

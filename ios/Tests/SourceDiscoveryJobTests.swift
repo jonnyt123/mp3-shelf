@@ -107,7 +107,40 @@ enum SourceDiscoveryJobTests {
         verifyDiscovery(invalid.isEmpty && invalidCalls.isEmpty, "no admitted AAC format means no network probe")
     }
 
+    private static func verifyProviderCircuit() {
+        var circuit = RecordingProviderCircuit()
+        verifyDiscovery(circuit.mayAttempt(at: 100), "new provider circuit allows resolution")
+        verifyDiscovery(circuit.recordCompatibilityFailure(at: 100) == .suspected &&
+                        circuit.mayAttempt(at: 101), "single structural failure does not block the provider")
+        verifyDiscovery(circuit.recordCompatibilityFailure(at: 101) == .coolingDown &&
+                        !circuit.mayAttempt(at: 400) && circuit.mayAttempt(at: 401),
+                        "second structural failure opens a five-minute circuit")
+        verifyDiscovery(circuit.recordCompatibilityFailure(at: 401) == .coolingDown &&
+                        !circuit.mayAttempt(at: 700) && circuit.mayAttempt(at: 701),
+                        "failed recovery probe reopens the circuit")
+        circuit.recordSuccess()
+        verifyDiscovery(circuit.mayAttempt(at: 402) &&
+                        circuit.recordCompatibilityFailure(at: 402) == .suspected,
+                        "successful resolution resets circuit history")
+        verifyDiscovery(circuit.recordCompatibilityFailure(at: 523) == .suspected,
+                        "old structural failures do not accumulate")
+        for reason in ["regexMatchError", "htmlParseError", "extractError"] {
+            verifyDiscovery(RecordingProviderCircuit.isStructuralFailure(reason), "structural failure: " + reason)
+        }
+        for reason in ["videoPrivate", "videoUnavailable", "videoAgeRestricted", "membersOnly",
+                       "liveStreamError", "maxRetriesExceeded", "videoRegionBlocked"] {
+            verifyDiscovery(!RecordingProviderCircuit.isStructuralFailure(reason), "not a structural failure: " + reason)
+        }
+        let outage = RecordingProviderCompatibilityFailure.coolingDown
+        verifyDiscovery(SourceLookupRetryPolicy.failureToRetry(outage, hasCandidates: true) == nil,
+                        "a usable independent fallback takes precedence over a provider outage")
+        verifyDiscovery((SourceLookupRetryPolicy.failureToRetry(outage, hasCandidates: false)
+                        as? RecordingProviderCompatibilityFailure) == .coolingDown,
+                        "no fallback preserves the typed outage for playlist pause")
+    }
+
     @MainActor static func main() async throws {
+        verifyProviderCircuit()
         try await verifyRecordingStreamFallbacks()
         verifyDiscovery(AudioDownloadDiagnostics.maySearchForAnotherSource(
             reason: AudioDownloadDiagnostics.http(403), recordedAdvice: nil),
