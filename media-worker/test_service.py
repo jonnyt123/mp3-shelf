@@ -170,6 +170,21 @@ class ServiceTests(unittest.TestCase):
         self.assertEqual(self.jobs.status(queued["id"])["state"], "queued")
         self.assertNotEqual(self.submit()["id"], ready["id"])
 
+    def test_parallel_jobs_and_quota(self):
+        from concurrent.futures import ThreadPoolExecutor
+        jobs = Jobs(self.root / "data", self.assets, workers=2)
+        first, second = self.submit(), self.submit("mp3")
+        with patch("service.OUTPUT_QUOTA", 1):
+            self.assertFalse(jobs.work_once())
+        self.assertEqual(jobs.status(first["id"])["state"], "queued")
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            results = list(pool.map(lambda _: jobs.work_once(), range(2)))
+        self.assertEqual(results, [True, True])
+        self.assertEqual(jobs.status(first["id"])["state"], "ready")
+        self.assertEqual(jobs.status(second["id"])["state"], "ready")
+        self.assertEqual(probe(jobs.artifact(first["id"]))[0], "aac")
+        self.assertEqual(probe(jobs.artifact(second["id"]))[0], "mp3")
+
     def test_capacity_and_invalid_requests(self):
         self.assertEqual(self.call("/v1/jobs", "POST", {"asset_id": "../secret", "output": "mp3"})[0], 400)
         self.assertEqual(self.call("/v1/jobs", "POST", {"asset_id": str(uuid.uuid4()), "output": "mp3"})[0], 404)

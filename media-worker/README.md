@@ -34,7 +34,7 @@ GPL-2.0-or-later. Review distribution obligations before packaging a service.
 ## Private job service
 
 The single-tenant service uses SQLite for durable job state and a single
-processing thread. Up to 32 jobs may be queued or running, independently of
+processing pool (two threads by default, or one with SHELF_WORKER_CONCURRENCY=1). Up to 32 jobs may be queued or running, independently of
 a hard 512-job total storage bound. Terminal jobs expire after seven days
 without access; polling, downloads and identical submissions refresh access.
 Active and recently accessed jobs are not evicted. If the hard cap is reached,
@@ -175,3 +175,11 @@ own child process, copies the token on explicit confirmation, stages local
 approved audio and reads the durable job list. It does not configure a remote
 HTTPS endpoint or install system dependencies automatically. Actual macOS GUI
 execution remains a separate verification gate.
+
+Parallel claims reserve 200 MiB per running job within an atomic SQLite
+transaction against a 2 GiB output admission budget and free disk space.
+This is a conservative reservation policy, not an OS-enforced filesystem
+quota; approved source assets and SQLite storage are separate. When full,
+jobs remain queued until expiration or explicit deletion frees space.
+SIGTERM and SIGINT stop accepting work and allow active conversions to finish.
+The private HTTP listener remains serial; parallelism is in audio processing.

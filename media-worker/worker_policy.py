@@ -26,3 +26,11 @@ def expired_ids(conn: sqlite3.Connection, now: float,
     return [row[0] for row in conn.execute(
         "SELECT id FROM jobs WHERE state IN ('ready','failed') AND last_access <= ? ORDER BY last_access,id",
         (now - retention,))]
+
+
+def may_claim(conn: sqlite3.Connection, *, workers: int, stored_bytes: int,
+              free_bytes: int, quota: int, reservation: int) -> bool:
+    """Call within BEGIN IMMEDIATE; count all in-progress reservations."""
+    running = conn.execute("SELECT count(*) FROM jobs WHERE state='running'").fetchone()[0]
+    required = (running + 1) * reservation
+    return running < workers and stored_bytes + required <= quota and free_bytes >= required

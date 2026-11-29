@@ -1,7 +1,7 @@
 import sqlite3
 import unittest
 
-from worker_policy import CACHE_IDLE_SECONDS, expired_ids, has_capacity, migrate
+from worker_policy import CACHE_IDLE_SECONDS, expired_ids, has_capacity, migrate, may_claim
 
 
 class CachePolicyTests(unittest.TestCase):
@@ -30,6 +30,18 @@ class CachePolicyTests(unittest.TestCase):
         self.assertEqual(expired_ids(self.db, self.now), ['failed', 'old'])
         self.db.execute("UPDATE jobs SET last_access=? WHERE id='old'", (self.now,))
         self.assertEqual(expired_ids(self.db, self.now), ['failed'])
+
+    def test_parallel_storage_reservations(self):
+        def allowed(stored=100, free=900):
+            return may_claim(self.db, workers=2, stored_bytes=stored, free_bytes=free,
+                             quota=1000, reservation=200)
+        self.assertTrue(allowed())
+        self.insert("running1", "running", self.now)
+        self.assertTrue(allowed(stored=600, free=400))
+        self.assertFalse(allowed(stored=601, free=400))
+        self.assertFalse(allowed(stored=600, free=399))
+        self.insert("running2", "running", self.now)
+        self.assertFalse(allowed())
 
     def test_active_limit_separate_from_cache_capacity(self):
         for i in range(40):

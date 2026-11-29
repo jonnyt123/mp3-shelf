@@ -7,6 +7,7 @@ import json
 import os
 import re
 import shutil
+import signal
 import sqlite3
 import threading
 import time
@@ -17,9 +18,11 @@ from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 
 from media_worker import MAX_BYTES, Recording, duration_agrees, probe, process
-from worker_policy import MAX_ACTIVE, MAX_STORED, expired_ids, has_capacity, migrate
+from worker_policy import MAX_ACTIVE, MAX_STORED, expired_ids, has_capacity, migrate, may_claim
 
 MAX_JOBS = MAX_STORED
+OUTPUT_QUOTA = 2 * 1024 * 1024 * 1024
+RESERVATION = 2 * MAX_BYTES
 MAX_JSON = 8192
 MAX_ASSETS = 4096
 FORMATS = {"aac": ".m4a", "opus": ".opus", "mp3": ".mp3"}
@@ -60,7 +63,10 @@ def matching_recording(request, approved):
 
 
 class Jobs:
-    def __init__(self, root: Path, assets: Path):
+    def __init__(self, root: Path, assets: Path, workers: int = 1):
+        if workers not in (1, 2):
+            raise ValueError("worker concurrency must be 1 or 2")
+        self.workers = workers
         self.root = root.resolve()
         self.assets = assets.resolve()
         self.root.mkdir(mode=0o700, parents=True, exist_ok=True)
@@ -257,12 +263,21 @@ class Jobs:
         self.evict_expired()
 
     def work_once(self):
-        # Reserve room for temporary and final artifacts. Keep queued jobs
-        # pending if the host needs storage rather than marking songs failed.
-        if shutil.disk_usage(self.root).free < 2 * MAX_BYTES:
-            return False
+        # Serialize reservations with claiming, so two threads cannot both
+        # admit work based on the same available quota.
         with self.db() as conn:
             conn.execute("BEGIN IMMEDIATE")
+            stored_bytes = 0
+            for path in self.outputs.iterdir():
+                if path.suffix in FORMATS.values():
+                    try:
+                        stored_bytes += path.lstat().st_size
+                    except FileNotFoundError:
+                        pass
+            if not may_claim(conn, workers=self.workers, stored_bytes=stored_bytes,
+                             free_bytes=shutil.disk_usage(self.root).free,
+                             quota=OUTPUT_QUOTA, reservation=RESERVATION):
+                return False
             row = conn.execute("SELECT * FROM jobs WHERE state='queued' ORDER BY created LIMIT 1").fetchone()
             if not row:
                 return False
@@ -318,7 +333,8 @@ class Handler(BaseHTTPRequestHandler):
             raise RequestError(401, "authentication required")
         if self.path == "/v1/health" and self.command == "GET":
             thread = getattr(self.server, "worker_thread", None)
-            if thread is not None and not thread.is_alive():
+            threads = getattr(self.server, "worker_threads", [])
+            if (thread is not None and not thread.is_alive()) or any(not t.is_alive() for t in threads):
                 raise RequestError(503, "processing worker stopped")
             with self.server.jobs.db() as conn:
                 conn.execute("SELECT 1").fetchone()
@@ -382,32 +398,42 @@ def serve():
     if len(token) < 32 or not token.isascii() or any(c.isspace() for c in token):
         raise RuntimeError("configure a strong worker token")
     jobs = Jobs(Path(os.environ.get("SHELF_WORKER_DATA", "./data")),
-                Path(os.environ.get("SHELF_WORKER_ASSETS", "./assets")))
+                Path(os.environ.get("SHELF_WORKER_ASSETS", "./assets")),
+                workers=int(os.environ.get("SHELF_WORKER_CONCURRENCY", "2")))
     with (jobs.root / "worker.lock").open("a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         jobs.recover()
         stop = threading.Event()
 
-        def worker():
+        def worker(maintainer):
             next_cleanup = 0.0
             while not stop.is_set():
-                if time.monotonic() >= next_cleanup:
+                if maintainer and time.monotonic() >= next_cleanup:
                     jobs.evict_expired()
                     next_cleanup = time.monotonic() + 60
                 if not jobs.work_once():
                     stop.wait(1)
 
-        thread = threading.Thread(target=worker, daemon=True)
-        thread.start()
+        # Bind successfully before starting any processing threads.
         server = HTTPServer((os.environ.get("SHELF_WORKER_BIND", "127.0.0.1"),
                              int(os.environ.get("SHELF_WORKER_PORT", "8765"))), Handler)
-        server.token, server.jobs, server.worker_thread = token, jobs, thread
+        server.timeout = 0.5
+        threads = [threading.Thread(target=worker, args=(i == 0,)) for i in range(jobs.workers)]
+        server.token, server.jobs, server.worker_threads = token, jobs, threads
+        def request_stop(*_):
+            stop.set()
+        signal.signal(signal.SIGTERM, request_stop)
+        signal.signal(signal.SIGINT, request_stop)
+        for thread in threads:
+            thread.start()
         try:
-            server.serve_forever()
+            while not stop.is_set():
+                server.handle_request()
         finally:
             stop.set()
             server.server_close()
-            thread.join()
+            for thread in threads:
+                thread.join()
 
 
 if __name__ == "__main__":
