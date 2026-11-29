@@ -73,7 +73,12 @@ enum LyricsParser {
             }
         }
         if items.contains(where: { $0.0 != nil }) {
-            items.sort { ($0.0 ?? .infinity) < ($1.0 ?? .infinity) }
+            // Preserve source order explicitly for equal timestamps and untimed lines.
+            items = items.enumerated().sorted { lhs, rhs in
+                let left = lhs.element.0 ?? .infinity
+                let right = rhs.element.0 ?? .infinity
+                return left == right ? lhs.offset < rhs.offset : left < right
+            }.map { $0.element }
         }
         // Positive LRC offsets advance lyrics; negative offsets delay them.
         // Apply after sorting so lines clamped to zero retain their chronology.

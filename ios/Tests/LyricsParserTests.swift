@@ -47,6 +47,8 @@ struct LyricsParserTests {
         let invalidTags = LyricsParser.parse("[00:99]Untimed words\n[00:61][00:02]Timed words")
         expect(invalidTags.map(\.text) == ["Timed words", "Untimed words"], "invalid timing tags do not discard lyric text")
         expect(invalidTags.map(\.time) == [2, nil], "valid tags still take precedence over invalid tags")
+        let tied = LyricsParser.parse("Plain first\n[00:02]Second\n[00:01]First\n[00:02]Translation\nPlain last")
+        expect(tied.map(\.text) == ["First", "Second", "Translation", "Plain first", "Plain last"], "equal timestamps and untimed lines retain source order")
         print("Lyrics parsing tests passed")
     }
 }
