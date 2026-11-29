@@ -138,13 +138,14 @@ class ServiceTests(unittest.TestCase):
         restarted.recover()
         self.assertEqual(restarted.status(job["id"])["state"], "failed")
         self.assertIsNone(restarted.status(job["id"])["artifact_sha256"])
-        restarted.change_job(job["id"], "retry")
+        replacement = restarted.change_job(job["id"], "retry")
+        self.assertNotEqual(replacement["id"], job["id"])
         self.assertTrue(restarted.work_once())
-        self.assertEqual(restarted.status(job["id"])["artifact_sha256"], digest(restarted.artifact(job["id"])))
+        self.assertEqual(restarted.status(replacement["id"])["artifact_sha256"], digest(restarted.artifact(replacement["id"])))
         with restarted.db() as conn:
-            conn.execute("UPDATE jobs SET artifact_sha256=NULL WHERE id=?", (job["id"],))
+            conn.execute("UPDATE jobs SET artifact_sha256=NULL WHERE id=?", (replacement["id"],))
         restarted.recover()
-        self.assertEqual(restarted.status(job["id"])["state"], "failed")
+        self.assertEqual(restarted.status(replacement["id"])["state"], "failed")
 
     def test_damaged_cache_resubmission_creates_new_identity(self):
         job = self.submit()

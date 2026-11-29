@@ -254,8 +254,10 @@ class Jobs:
                 # Same manifest and asset hash will be checked again by worker.
                 for suffix in FORMATS.values():
                     (self.outputs / (job_id + suffix)).unlink(missing_ok=True)
-                conn.execute("UPDATE jobs SET state='queued', error=NULL, suffix=NULL, artifact_sha256=NULL, last_access=? WHERE id=?",
-                             (time.time(), job_id))
+                replacement_id = str(uuid.uuid4()) if row["error"] == REPAIRABLE_CACHE else job_id
+                conn.execute("UPDATE jobs SET id=?, state='queued', error=NULL, suffix=NULL, artifact_sha256=NULL, last_access=? WHERE id=?",
+                             (replacement_id, time.time(), job_id))
+                job_id = replacement_id
             else:
                 raise RequestError(409, "job state does not permit this operation")
         return self.status(job_id)
