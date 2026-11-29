@@ -216,7 +216,7 @@ __METHOD__
                 preconditionFailure("Malformed previous offset treated as zero")
             } catch {}
         }
-        for query in ["limit=%2B50", "limit=50&limit=50", "limit=50&offset=0&offset=0"] {
+        for query in ["limit=%2B50", "limit=50&limit=50", "limit=50&offset=0&offset=0", "limit=50&offset=0&market=CA", "limit=50&fields=items"] {
             let ambiguous = URL(string: "https://api.spotify.com/v1/me/playlists?" + query)!
             do {
                 _ = try PlaylistHarness.safeNext("?limit=50&offset=50", for: ambiguous, returnedItems: 0)
