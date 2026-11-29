@@ -423,7 +423,7 @@ final class SpotifyService: NSObject, ObservableObject {
                 // busy loop; reject long or malformed delays rather than
                 // keeping a playlist import suspended indefinitely.
                 guard rateLimitRetries < 2,
-                      let header = response.value(forHTTPHeaderField: "Retry-After")?.trimmingCharacters(in: .whitespacesAndNewlines),
+                      let header = response.value(forHTTPHeaderField: "Retry-After"),
                       let seconds = Self.boundedRetryAfter(header, now: Date()) else {
                     throw SpotifyError.api("Spotify rate limit reached. Try importing again later.")
                 }

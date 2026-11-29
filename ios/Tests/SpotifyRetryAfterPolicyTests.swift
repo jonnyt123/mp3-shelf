@@ -7,6 +7,7 @@ let source = try String(contentsOfFile: "ios/MP3Shelf/Services/SpotifyService.sw
 let marker = "    nonisolated static func boundedRetryAfter("
 guard let start = source.range(of: marker),
       let end = source.range(of: "\n    private func request<T: Decodable>", range: start.upperBound..<source.endIndex),
+      source.contains("let header = response.value(forHTTPHeaderField: \"Retry-After\"),"),
       source.contains("Self.boundedRetryAfter(header, now: Date())"),
       source.contains("Self.boundedRetryAfter(value, now: Date())") else {
     fatalError("Spotify Retry-After policy is missing or disconnected from API or OAuth HTTP 429 handlers")
