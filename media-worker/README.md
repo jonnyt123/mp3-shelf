@@ -165,3 +165,13 @@ separate logs are written below ios/build/local-release/worker-*/.
 The runner checks the exact Git HEAD and rejects dirty or changing checkouts.
 A local PASS is not evidence of signed physical-device acceptance, a hosted
 HTTPS service, or production release. Those checks remain separate.
+
+## Graphical Mac manager
+
+After preparing the Python environment with Install-and-Launch.command, stop
+that worker and double-click Open-Worker-Manager.command. Python Tk must be
+installed for the same Python version. The manager starts and stops only its
+own child process, copies the token on explicit confirmation, stages local
+approved audio and reads the durable job list. It does not configure a remote
+HTTPS endpoint or install system dependencies automatically. Actual macOS GUI
+execution remains a separate verification gate.
