@@ -1,0 +1,29 @@
+{
+  "kind": "edit",
+  "lane": "product",
+  "parent": "e7691cdb1c5cb68dcddbc64abd254716cdb7bd43",
+  "message": "Import semicolon-delimited playlist exports without losing metadata",
+  "edits": [
+    {
+      "path": "ios/MP3Shelf/Services/PlaylistCSV.swift",
+      "before": "        let commaHeader = parseRows(text, delimiter: \",\", headerOnly: true).first ?? []\n        let tabHeader = parseRows(text, delimiter: \"\\t\", headerOnly: true).first ?? []\n        let delimiter: Character = tabHeader.count > commaHeader.count ? \"\\t\" : \",\"\n        let rows = parseRows(text, delimiter: delimiter).filter { $0.contains(where: { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }) }\n        guard let header = rows.first else { throw PlaylistCSVError.empty }\n\n        func canonical(_ str: String) -> String {\n            str.lowercased().unicodeScalars.filter { CharacterSet.alphanumerics.contains($0) }.map(String.init).joined()\n        }\n        let fields = header.map(canonical)",
+      "after": "        func canonical(_ str: String) -> String {\n            str.lowercased().unicodeScalars.filter { CharacterSet.alphanumerics.contains($0) }.map(String.init).joined()\n        }\n        let titleAliases = [\"trackname\", \"track\", \"title\", \"song\", \"songtitle\", \"name\"]\n        // Spreadsheet exports in comma-decimal locales commonly use semicolons.\n        // Prefer a header with a recognized title column, then field count;\n        // keep comma before tab before semicolon on exact ties.\n        let candidates: [Character] = [\",\", \"\\t\", \";\"]\n        var delimiter: Character = \",\"\n        var bestRecognized = false\n        var bestCount = -1\n        for candidate in candidates {\n            let header = parseRows(text, delimiter: candidate, headerOnly: true).first ?? []\n            let recognized = header.map(canonical).contains { titleAliases.contains($0) }\n            if (recognized && !bestRecognized) || (recognized == bestRecognized && header.count > bestCount) {\n                delimiter = candidate\n                bestRecognized = recognized\n                bestCount = header.count\n            }\n        }\n        let rows = parseRows(text, delimiter: delimiter).filter { $0.contains(where: { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }) }\n        guard let header = rows.first else { throw PlaylistCSVError.empty }\n        let fields = header.map(canonical)"
+    },
+    {
+      "path": "ios/MP3Shelf/Services/PlaylistCSV.swift",
+      "before": "        guard let titleColumn = column([\"trackname\", \"track\", \"title\", \"song\", \"songtitle\", \"name\"]) else {",
+      "after": "        guard let titleColumn = column(titleAliases) else {"
+    },
+    {
+      "path": "ios/Tests/PlaylistCSVTests.swift",
+      "before": "        check(tabRows.first?.artist == \"A Singer\", \"TSV support\")",
+      "after": "        check(tabRows.first?.artist == \"A Singer\", \"TSV support\")\n        let semicolon = \"Title;Artist;Album;Duration Seconds\\n\\\"First; Live\\\";\\\"Band, Inc.\\\";Album;120.5\\nSecond;Band;Album;42\\nSecond;Band;Album;42\\n\"\n        let semicolonRows = try PlaylistCSV.parse(Data(semicolon.utf8))\n        check(semicolonRows.map(\\.title) == [\"First; Live\", \"Second\", \"Second\"] &&\n              semicolonRows[0].artist == \"Band, Inc.\" &&\n              semicolonRows.map(\\.durationSeconds) == [120.5, 42, 42],\n              \"semicolon playlist exports preserve quoted metadata, durations and duplicates\")\n        let commaWithSemicolons = try PlaylistCSV.parse(Data(\"Title,Artist,Notes;extra;detail;more\\nSong,Band,ignored\\n\".utf8))\n        check(commaWithSemicolons.map(\\.title) == [\"Song\"],\n              \"recognized title header wins over punctuation inside unrelated headings\")"
+    }
+  ],
+  "origin": {
+    "kind": "manual-recovery",
+    "slot": "202611292148",
+    "recoveryId": "semicolon-playlists-20261129",
+    "recoveredRunId": "0c187bee-43dc-8332-a93a-7741a86c5a47"
+  }
+}
