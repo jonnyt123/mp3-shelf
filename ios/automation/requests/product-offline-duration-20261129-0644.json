@@ -1,0 +1,18 @@
+{
+  "kind": "edit",
+  "lane": "product",
+  "parent": "c9de29e2c30c359b7c893884c263a9bc198a6fb3",
+  "message": "Reject invalid duration evidence in offline recording reuse",
+  "edits": [
+    {
+      "path": "ios/MP3Shelf/Services/PlaylistCSV.swift",
+      "before": "            return expected.isFinite && track.duration.isFinite &&\n                abs(track.duration - expected) <= 4",
+      "after": "            return expected.isFinite && track.duration.isFinite &&\n                expected > 0 && expected <= 86_400 &&\n                track.duration > 0 && track.duration <= 86_400 &&\n                abs(track.duration - expected) <= 4"
+    },
+    {
+      "path": "ios/Tests/PlaylistCSVTests.swift",
+      "before": "        let wrongDuration = PlaylistWish(title: owned.title, artist: owned.artist,",
+      "after": "        for invalid in [0.0, -1.0, 86_401.0, Double.nan, Double.infinity] {\n            var invalidWish = savedWish\n            invalidWish.durationSeconds = invalid\n            let invalidTrack = MusicTrack(title: owned.title, artist: owned.artist, album: owned.album,\n                                          fileName: \"invalid.mp3\", originalFileName: \"invalid.mp3\", duration: invalid)\n            check(MusicMatching.reusableOfflineTrack(for: invalidWish, in: [invalidTrack]) == nil,\n                  \"invalid durations cannot establish offline recording identity\")\n        }\n        let shortWish = PlaylistWish(title: owned.title, artist: owned.artist, album: owned.album,\n                                     spotifyURL: nil, durationSeconds: 2)\n        let zeroTrack = MusicTrack(title: owned.title, artist: owned.artist, album: owned.album,\n                                   fileName: \"zero.mp3\", originalFileName: \"zero.mp3\", duration: 0)\n        check(MusicMatching.reusableOfflineTrack(for: shortWish, in: [zeroTrack]) == nil,\n              \"zero-length local media cannot satisfy a short recording request\")\n        let wrongDuration = PlaylistWish(title: owned.title, artist: owned.artist,"
+    }
+  ]
+}
