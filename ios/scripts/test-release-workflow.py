@@ -181,6 +181,30 @@ elif os.environ.get("FAIL_BUILD") and "Release" in args and "iphonesimulator" in
         self.assertIn("Checked commit: unknown", self.report())
         self.assertIn("Source provenance: repository without a commit", self.report())
 
+    def test_clean_checkout_reports_stable_source(self):
+        self.xcode()
+        git = shutil.which("git")
+        subprocess.run([git, "init", str(self.root)], check=True, capture_output=True)
+        (self.root / ".gitignore").write_text("ios/build/\n")
+        subprocess.run([git, "-C", str(self.root), "add", "."], check=True, capture_output=True)
+        subprocess.run([git, "-C", str(self.root), "-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid",
+                        "commit", "-m", "Fixture"], check=True, capture_output=True)
+        self.assertEqual(self.run_runner("--builds-only").returncode, 0)
+        self.assertIn("Source stability: clean commit unchanged", self.report())
+
+    def test_checkout_changed_during_build_is_not_release_evidence(self):
+        self.xcode()
+        git = shutil.which("git")
+        subprocess.run([git, "init", str(self.root)], check=True, capture_output=True)
+        (self.root / ".gitignore").write_text("ios/build/\n")
+        subprocess.run([git, "-C", str(self.root), "add", "."], check=True, capture_output=True)
+        subprocess.run([git, "-C", str(self.root), "-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid",
+                        "commit", "-m", "Fixture"], check=True, capture_output=True)
+        self.tool("xcodebuild", '#!/bin/sh\nif [ "$1" = "-version" ]; then exit 0; fi\nprintf changed > source-changed.txt\n')
+        self.assertEqual(self.run_runner("--builds-only").returncode, 4)
+        self.assertIn("Source stability: changed during verification", self.report())
+        self.assertIn("Overall execution: FAIL", self.report())
+
     def test_each_run_has_separate_logs(self):
         self.compiler()
         self.env["FAIL_COMPILE"] = "playback-order"

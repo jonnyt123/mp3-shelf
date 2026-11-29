@@ -30,6 +30,7 @@ OUT="$ROOT/ios/build/local-release/worker-$(date -u +%Y%m%dT%H%M%SZ)-$$"
 mkdir -p "$OUT"
 WORKER=NOT_RUN
 NATIVE=NOT_RUN
+SOURCE=NOT_VERIFIED
 finish() {
   local status=$?
   {
@@ -37,6 +38,7 @@ finish() {
     echo "- Commit: $SHA"
     echo "- Worker regression suite: $WORKER"
     echo "- Native verification: $NATIVE"
+    echo "- Exact checkout stability: $SOURCE"
     echo "- Overall exit: $status"
     echo '- Physical iPhone signed acceptance: NOT TESTED'
     echo '- Private HTTPS deployment: NOT TESTED'
@@ -59,6 +61,8 @@ else
   exit 1
 fi
 if [[ "$(git rev-parse --verify HEAD)" != "$SHA" || -n "$(git status --porcelain --untracked-files=normal)" ]]; then
+  SOURCE=CHANGED
   echo 'Repository changed during verification; results are not exact-SHA evidence.' >&2
   exit 1
 fi
+SOURCE=UNCHANGED

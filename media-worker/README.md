@@ -277,3 +277,13 @@ restarted. Native 404/409 responses re-enter bounded recording discovery;
 401 responses regenerate scoped credentials via bounded retries. A local
 hash mismatch retries the transfer before falling back. Old staged bytes
 are removed only after a durable queue transition.
+
+### Exact native release evidence
+
+The native runner uses a distinct DerivedData directory inside each run's
+log directory and checks the clean Git revision again after successful
+verification. If source changes, the run fails instead of publishing a
+clean-commit PASS. A dirty or extracted archive run is diagnostic only.
+The combined worker/native report records source stability independently.
+Old run directories contain build products; reclaim disk space by removing
+only completed run directories after preserving required evidence.

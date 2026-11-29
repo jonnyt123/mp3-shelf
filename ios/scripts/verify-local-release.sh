@@ -51,7 +51,6 @@ fi
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd -P)"
 OUT="$ROOT/ios/build/local-release"
-DERIVED="$OUT/DerivedData"
 mkdir -p "$OUT"
 cd "$ROOT"
 
@@ -81,9 +80,12 @@ fi
 STARTED="$(date -u '+%Y-%m-%dT%H:%M:%SZ')"
 RUN_OUT="$OUT/runs/$(date -u '+%Y%m%dT%H%M%SZ')-$$"
 mkdir -p "$RUN_OUT"
+# Keep each build's products independent of other candidate verification.
+DERIVED="$RUN_OUT/DerivedData"
 COMPLETED_STEPS=()
 FAILURE_REASON=""
 XCODE_SELECTION="not required or not checked"
+SOURCE_STABILITY="not verified"
 on_exit() {
   local status=$?
   {
@@ -94,6 +96,7 @@ on_exit() {
     echo "- Source provenance: $SOURCE_PROVENANCE"
     echo "- Current run logs: $RUN_OUT"
     echo "- Uncommitted changes: $DIRTY"
+    echo "- Source stability: $SOURCE_STABILITY"
     echo "- Mode: $MODE"
     echo "- Simulator smoke requested: $SMOKE"
     echo "- Overall execution: $([[ $status -eq 0 ]] && echo PASS || echo FAIL)"
@@ -297,4 +300,19 @@ sys.exit(1)
   echo "Screenshots captured; visual/accessibility review is still required."
 fi
 
-echo "Local checks finished; report: $OUT/QA_RECORD.md"
+# Standalone invocations are frequently used as release evidence too.
+# A dirty or archive checkout can be useful for diagnosis, but it is not
+# an authenticated exact-commit release check.
+if [[ "$GIT_TOP" == "$ROOT" && "$COMMIT" != unknown && "$DIRTY" == no ]]; then
+  if [[ "$(git rev-parse --verify HEAD 2>/dev/null || true)" != "$COMMIT" ||
+        -n "$(git status --porcelain --untracked-files=normal)" ]]; then
+    SOURCE_STABILITY="changed during verification"
+    FAILURE_REASON="Repository changed during verification; evidence invalid"
+    exit 4
+  fi
+  SOURCE_STABILITY="clean commit unchanged"
+else
+  SOURCE_STABILITY="diagnostic only (dirty, archive or unidentified source)"
+fi
+
+echo "Local checks finished; report: $RUN_OUT/QA_RECORD.md"
