@@ -136,3 +136,17 @@ A paid or self-hosted persistent instance is needed for durable jobs.
 
 This hosting configuration is not a deployed service. No tailnet credentials,
 host machine or live endpoint were provisioned.
+
+## Double-click macOS launcher
+
+Open `Install-and-Launch.command` in Finder from a trusted checkout of this
+repository. It uses an existing Homebrew installation for missing Python/FFmpeg
+dependencies only after you approve the dialog, creates a private virtual
+environment and saves a randomly generated token with owner-only permissions.
+Choose Start or Copy token and start. The latter explicitly copies the bearer
+token to the Mac clipboard; clear the clipboard after configuring the phone.
+The worker stays in the Terminal window; closing it stops the service.
+Data and approved assets remain in ~/Library/Application Support/MP3 Shelf Worker.
+The launcher does not install Homebrew, configure Tailscale, change system
+security settings, or expose a public endpoint. macOS may require approval
+to open a downloaded script. Only run trusted repository code.
