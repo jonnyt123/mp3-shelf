@@ -206,7 +206,17 @@ __METHOD__
         }
         let padded = try PlaylistHarness.safeNext("?limit=050&offset=050", for: current, returnedItems: 0)
         precondition(padded != nil, "Unsigned padded cursor rejected")
-        print("PASS: pagination preserves the exact encoded endpoint")
+        let implicitOffset = URL(string: "https://api.spotify.com/v1/me/playlists?limit=50")!
+        let implicitNext = try PlaylistHarness.safeNext("?limit=50&offset=50", for: implicitOffset, returnedItems: 0)
+        precondition(implicitNext != nil, "Missing initial offset must default to zero")
+        for invalid in ["bad", "", "%2B0", "999999999999999999999999"] {
+            let malformed = URL(string: "https://api.spotify.com/v1/me/playlists?limit=50&offset=" + invalid)!
+            do {
+                _ = try PlaylistHarness.safeNext("?limit=50&offset=50", for: malformed, returnedItems: 0)
+                preconditionFailure("Malformed previous offset treated as zero")
+            } catch {}
+        }
+        print("PASS: pagination preserves the exact encoded endpoint and validates previous offsets")
         let h = PlaylistHarness()
         let a = Task { try await h.refreshPlaylists() }
         while h.pending.count < 1 { await Task.yield() }

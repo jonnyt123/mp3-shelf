@@ -712,7 +712,11 @@ final class SpotifyService: NSObject, ObservableObject {
               let offset = Int(offsetText),
               let previousLimit = previous.queryItems?.first(where: { $0.name == "limit" })?.value.flatMap(Int.init),
               (1...50).contains(previousLimit),
-              let previousOffset = previous.queryItems?.first(where: { $0.name == "offset" })?.value.flatMap(Int.init) ?? Optional(0),
+              let previousOffset = previous.queryItems?.first(where: { $0.name == "offset" }).map({ item in
+                  item.value.flatMap { value in
+                      !value.isEmpty && value.utf8.allSatisfy({ (48...57).contains($0) }) ? Int(value) : nil
+                  } ?? -1
+              }) ?? Optional(0),
               limit == previousLimit,
               // Spotify can return a short page while still providing a valid
               // next cursor (for example when entries are unavailable).
