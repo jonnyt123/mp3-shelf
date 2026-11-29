@@ -41,6 +41,9 @@ struct LyricsParserTests {
         let sections = LyricsParser.parse("[Chorus]\n[ar:Someone]\n[Spoken] We sing\n[unknown:metadata]")
         expect(sections.map(\.text) == ["[Chorus]", "[Spoken] We sing"], "plain bracketed lyrics survive while standalone metadata is skipped")
         expect(sections.allSatisfy { $0.time == nil }, "plain section labels remain untimed")
+        let duplicateTags = LyricsParser.parse("[00:01.0][00:01.000][00:02.00]Repeat\n[00:01.00]Translation")
+        expect(duplicateTags.map(\.time) == [1, 1, 2], "equivalent duplicate tags on one line collapse")
+        expect(duplicateTags.map(\.text) == ["Repeat", "Translation", "Repeat"], "separate lyric lines at the same time remain distinct")
         print("Lyrics parsing tests passed")
     }
 }

@@ -51,6 +51,7 @@ enum LyricsParser {
                 items.append((nil, text))
                 continue
             }
+            var seenTimestamps = Set<TimeInterval>()
             for match in matches {
                 func value(_ capture: Int) -> String? {
                     guard let range = Range(match.range(at: capture), in: original) else { return nil }
@@ -59,7 +60,11 @@ enum LyricsParser {
                 guard let minutes = Int(value(1) ?? ""), let seconds = Int(value(2) ?? ""), seconds < 60 else { continue }
                 let digits = value(3) ?? "0"
                 let fraction = (Double(digits) ?? 0) / pow(10, Double(digits.count))
-                items.append((Double(minutes * 60 + seconds) + fraction, text))
+                let timestamp = Double(minutes * 60 + seconds) + fraction
+                // Duplicate timing tags on one physical line represent the same occurrence.
+                if seenTimestamps.insert(timestamp).inserted {
+                    items.append((timestamp, text))
+                }
             }
         }
         if items.contains(where: { $0.0 != nil }) {
