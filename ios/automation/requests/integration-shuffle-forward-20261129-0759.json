@@ -1,0 +1,7 @@
+{
+  "kind": "compose",
+  "lane": "integration",
+  "sourceLane": "playback",
+  "source": "d3a35752972ed2b02144e03abf5791fe73d3a921",
+  "message": "Preserve immediate forward target after shuffled Back"
+}

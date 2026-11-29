@@ -1,0 +1,18 @@
+{
+  "kind": "edit",
+  "lane": "product",
+  "parent": "4aaa872f2d99bbd86a9a1769a37dea3f7c6afdb2",
+  "message": "Reject invalid duration evidence when coalescing recording requests",
+  "edits": [
+    {
+      "path": "ios/MP3Shelf/Services/PlaylistCSV.swift",
+      "before": "return a.isFinite && b.isFinite && abs(a - b) <= 4",
+      "after": "return a.isFinite && b.isFinite && a > 0 && b > 0 && a <= 86_400 && b <= 86_400 && abs(a - b) <= 4"
+    },
+    {
+      "path": "ios/Tests/PlaylistCSVTests.swift",
+      "before": "        check(MusicMatching.sameRequestedRecording(savedWish, smallDifference),\n              \"same recording tolerates minor duration metadata differences\")",
+      "after": "        check(MusicMatching.sameRequestedRecording(savedWish, smallDifference),\n              \"same recording tolerates minor duration metadata differences\")\n        for invalid in [0.0, -1.0, 86_401.0, Double.nan, Double.infinity] {\n            var invalidWish = savedWish\n            invalidWish.durationSeconds = invalid\n            check(!MusicMatching.sameRequestedRecording(invalidWish, invalidWish),\n                  \"invalid duration evidence cannot coalesce recording requests\")\n        }"
+    }
+  ]
+}

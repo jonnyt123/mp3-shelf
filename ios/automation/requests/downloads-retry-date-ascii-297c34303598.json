@@ -1,0 +1,18 @@
+{
+  "kind": "edit",
+  "lane": "downloads",
+  "parent": "297c343035984b71ae19d429506fa60b092c36b3",
+  "message": "Bound Spotify HTTP-date parsing to canonical ASCII length and Gregorian calendar",
+  "edits": [
+    {
+      "path": "ios/MP3Shelf/Services/SpotifyService.swift",
+      "before": "        let formatter = DateFormatter()\n        formatter.locale = Locale(identifier: \"en_US_POSIX\")\n        formatter.timeZone = TimeZone(secondsFromGMT: 0)\n        formatter.dateFormat = \"EEE, dd MMM yyyy HH:mm:ss 'GMT'\"",
+      "after": "        // IMF-fixdate is exactly 29 ASCII bytes. Reject oversized or non-ASCII\n        // input before invoking Foundation's date parser.\n        guard trimmed.utf8.count == 29, trimmed.utf8.allSatisfy({ $0 < 128 }) else { return nil }\n        let formatter = DateFormatter()\n        formatter.locale = Locale(identifier: \"en_US_POSIX\")\n        formatter.calendar = Calendar(identifier: .gregorian)\n        formatter.timeZone = TimeZone(secondsFromGMT: 0)\n        formatter.dateFormat = \"EEE, dd MMM yyyy HH:mm:ss 'GMT'\""
+    },
+    {
+      "path": "ios/Tests/SpotifyRetryAfterPolicyTests.swift",
+      "before": "expect(\"Tue, 14 Nov 2023 22:13:24 GMT\", 4)",
+      "after": "expect(\"Tue, 14 Nov 2023 22:13:24 GMT\", 4)\nexpect(\" Tue, 14 Nov 2023 22:13:24 GMT \", 4)\nexpect(\"Tue, 14 Nov 2023 22:13:24 GMＴ\", nil)\nexpect(String(repeating: \"x\", count: 4096), nil)"
+    }
+  ]
+}
