@@ -300,10 +300,20 @@ struct PlaybackErrorBanner: View {
     var body: some View {
         if let message = playback.playbackError {
             VStack(alignment: .leading, spacing: 8) {
-                Text(message)
-                    .font(.callout)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .accessibilityAddTraits(.isHeader)
+                ViewThatFits(in: .vertical) {
+                    Text(message)
+                        .font(.callout)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .accessibilityAddTraits(.isHeader)
+                    ScrollView {
+                        Text(message)
+                            .font(.callout)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .accessibilityAddTraits(.isHeader)
+                    }
+                }
+                .frame(maxHeight: dynamicTypeSize.isAccessibilitySize ? 160 : 100, alignment: .topLeading)
                 let layout = dynamicTypeSize.isAccessibilitySize
                     ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4))
                     : AnyLayout(HStackLayout(spacing: 12))
