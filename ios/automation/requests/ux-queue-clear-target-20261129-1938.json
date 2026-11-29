@@ -1,0 +1,13 @@
+{
+  "kind": "edit",
+  "lane": "ux",
+  "parent": "5a25dd09abf389a6c7673626c02955a6bc15fac9",
+  "message": "Expand queue no-results search recovery touch target",
+  "edits": [
+    {
+      "path": "ios/MP3Shelf/Views/PlayerViews.swift",
+      "before": "                            Button(\"Clear search\") { clearQueueSearch() }\n                                .frame(minHeight: 44)\n                                .foregroundStyle(ShelfTheme.accent)\n                                .accessibilityHint(\"Show all queued songs without changing their order\")",
+      "after": "                            Button(action: clearQueueSearch) {\n                                Text(\"Clear search\")\n                                    .fixedSize(horizontal: false, vertical: true)\n                                    .frame(minWidth: 44, maxWidth: .infinity, minHeight: 44, alignment: .leading)\n                                    .contentShape(Rectangle())\n                            }\n                            .foregroundStyle(ShelfTheme.accent)\n                            .accessibilityHint(\"Show all queued songs without changing their order\")"
+    }
+  ]
+}
