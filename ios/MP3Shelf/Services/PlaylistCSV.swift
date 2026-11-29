@@ -188,7 +188,7 @@ enum MusicMatching {
               key(lhs.artist) == key(rhs.artist), !key(lhs.artist).isEmpty else { return false }
         switch (lhs.durationSeconds, rhs.durationSeconds) {
         case (nil, nil): return true
-        case let (a?, b?): return a.isFinite && b.isFinite && abs(a - b) <= 4
+        case let (a?, b?): return a.isFinite && b.isFinite && a > 0 && b > 0 && a <= 86_400 && b <= 86_400 && abs(a - b) <= 4
         default: return false
         }
     }

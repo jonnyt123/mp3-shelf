@@ -125,6 +125,12 @@ enum PlaylistCSVTests {
               "different song versions must retain independent download tickets")
         check(MusicMatching.sameRequestedRecording(savedWish, smallDifference),
               "same recording tolerates minor duration metadata differences")
+        for invalid in [0.0, -1.0, 86_401.0, Double.nan, Double.infinity] {
+            var invalidWish = savedWish
+            invalidWish.durationSeconds = invalid
+            check(!MusicMatching.sameRequestedRecording(invalidWish, invalidWish),
+                  "invalid duration evidence cannot coalesce recording requests")
+        }
         let withoutDuration = PlaylistWish(title: owned.title, artist: owned.artist,
                                            album: owned.album, spotifyURL: nil)
         check(!MusicMatching.sameRequestedRecording(savedWish, withoutDuration),
