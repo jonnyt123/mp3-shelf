@@ -146,6 +146,22 @@ class ServiceTests(unittest.TestCase):
         restarted.recover()
         self.assertEqual(restarted.status(job["id"])["state"], "failed")
 
+    def test_damaged_cache_resubmission_creates_new_identity(self):
+        job = self.submit()
+        self.assertTrue(self.jobs.work_once())
+        path = self.jobs.artifact(job["id"])
+        with path.open("ab") as stream:
+            stream.write(b"corrupt")
+        self.assertEqual(self.call("/v1/jobs/" + job["id"] + "/audio")[0], 409)
+        self.assertEqual(self.jobs.status(job["id"])["state"], "failed")
+        replacement = self.submit()
+        self.assertNotEqual(replacement["id"], job["id"])
+        self.assertEqual(self.call("/v1/jobs/" + job["id"])[0], 404)
+        self.assertFalse(path.exists())
+        self.assertTrue(self.jobs.work_once())
+        self.assertEqual(self.jobs.status(replacement["id"])["artifact_sha256"],
+                         digest(self.jobs.artifact(replacement["id"])))
+
     def test_private_readiness(self):
         self.assertEqual(self.call("/v1/health", authenticated=False)[0], 401)
         status, body, _ = self.call("/v1/health")

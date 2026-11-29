@@ -27,6 +27,7 @@ RESERVATION = 2 * MAX_BYTES
 MAX_JSON = 8192
 MAX_ASSETS = 4096
 FORMATS = {"aac": ".m4a", "opus": ".opus", "mp3": ".mp3"}
+REPAIRABLE_CACHE = "Cached audio is missing, invalid or lacks a verified digest; retry the job."
 
 
 class RequestError(Exception):
@@ -165,9 +166,14 @@ class Jobs:
             conn.execute("BEGIN IMMEDIATE")
             now = time.time()
             existing = conn.execute("SELECT * FROM jobs WHERE cache_key=?", (key,)).fetchone()
-            if existing:
+            repair = existing and existing["state"] == "failed" and existing["error"] == REPAIRABLE_CACHE
+            if existing and not repair:
                 conn.execute("UPDATE jobs SET last_access=? WHERE id=?", (now, existing["id"]))
                 return self.public(existing)
+            if repair:
+                # New identity prevents stale daemon tickets from accepting
+                # a newly generated artifact under their old expected hash.
+                conn.execute("DELETE FROM jobs WHERE id=?", (existing["id"],))
             if not has_capacity(conn, maximum=MAX_JOBS, active=MAX_ACTIVE):
                 raise RequestError(429, "job capacity reached; wait or delete finished jobs")
             job_id = str(uuid.uuid4())
@@ -175,6 +181,9 @@ class Jobs:
                 (id,cache_key,asset,metadata,hash,output,state,suffix,error,created,last_access)
                 VALUES (?,?,?,?,?,?,?,NULL,NULL,?,?)""",
                 (job_id, key, asset_id, serialized, metadata["sha256"], output, "queued", now, now))
+        if repair:
+            for suffix in FORMATS.values():
+                (self.outputs / (existing["id"] + suffix)).unlink(missing_ok=True)
         return self.status(job_id)
 
     @staticmethod
@@ -200,12 +209,22 @@ class Jobs:
 
     def artifact(self, job_id):
         row = self.row(job_id)
-        if (row["state"] != "ready" or row["suffix"] not in FORMATS.values()
-                or not re.fullmatch("[0-9a-f]{64}", row["artifact_sha256"] or "")):
+        if row["state"] != "ready":
             raise RequestError(409, "audio not ready")
-        path = self.outputs / (row["id"] + row["suffix"])
-        if not path.is_file() or path.is_symlink() or not 0 < path.stat().st_size <= MAX_BYTES:
-            raise RequestError(409, "audio no longer available")
+        path = self.outputs / (row["id"] + (row["suffix"] or ""))
+        try:
+            valid = (row["suffix"] in FORMATS.values()
+                     and re.fullmatch("[0-9a-f]{64}", row["artifact_sha256"] or "")
+                     and not path.is_symlink() and path.is_file()
+                     and 0 < path.stat().st_size <= MAX_BYTES
+                     and digest(path) == row["artifact_sha256"])
+        except OSError:
+            valid = False
+        if not valid:
+            with self.db() as conn:
+                conn.execute("UPDATE jobs SET state='failed', error=?, last_access=? WHERE id=? AND state='ready'",
+                             (REPAIRABLE_CACHE, time.time(), job_id))
+            raise RequestError(409, "cached audio needs regeneration")
         return path
 
     def delete(self, job_id):
@@ -273,7 +292,7 @@ class Jobs:
                         or not re.fullmatch("[0-9a-f]{64}", row["artifact_sha256"] or "")
                         or digest(path) != row["artifact_sha256"]):
                     conn.execute("UPDATE jobs SET state='failed', error=? WHERE id=?",
-                                 ("Cached audio is missing, invalid or lacks a verified digest; retry the job.", row["id"]))
+                                 (REPAIRABLE_CACHE, row["id"]))
 
         with self.db() as conn:
             known = {row[0] for row in conn.execute("SELECT id FROM jobs")}

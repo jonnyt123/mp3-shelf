@@ -943,7 +943,19 @@ final class BackgroundAudioDownloader: NSObject, ObservableObject, URLSessionDow
                           ticket.privateWorkerExtension == "." + detected.fileExtension else {
                         throw URLError(.cannotDecodeContentData)
                     }
-                    try PrivateWorkerArtifactIntegrity.verify(stagedURL, expected: ticket.privateWorkerArtifactSHA256)
+                    do {
+                        try PrivateWorkerArtifactIntegrity.verify(stagedURL, expected: ticket.privateWorkerArtifactSHA256)
+                    } catch is CancellationError {
+                        throw CancellationError()
+                    } catch {
+                        // Corruption may have occurred in transit. Retire the
+                        // bad staged copy only after a durable retry/failure.
+                        retryTemporaryTransfer(ticket.id, reason: "Private worker audio integrity mismatch")
+                        if tickets[ticket.id]?.status != .queued {
+                            try? fm.removeItem(at: stagedURL)
+                        }
+                        continue
+                    }
                 }
                 let imported = try await library.importStagedAudio(
                     from: decodingURL, matching: ticket.requested, attribution: attribution,
@@ -1262,7 +1274,12 @@ final class BackgroundAudioDownloader: NSObject, ObservableObject, URLSessionDow
                     // path; never fall back to the permanent bearer.
                     let expiredWorkerCredential = http.statusCode == 401 &&
                         self.tickets[id]?.isPrivateWorker == true
-                    if expiredWorkerCredential || BackgroundTransferRetryPolicy.isTemporaryHTTP(http.statusCode) {
+                    if self.tickets[id]?.isPrivateWorker == true && [404, 409].contains(http.statusCode) {
+                        // Re-enter bounded discovery rather than repeatedly
+                        // downloading an evicted or invalid server job.
+                        self.setFailed(id, reason: "Private worker artifact unavailable; rediscover recording",
+                                       allowAlternative: true)
+                    } else if expiredWorkerCredential || BackgroundTransferRetryPolicy.isTemporaryHTTP(http.statusCode) {
                         self.retryTemporaryTransfer(id, reason: reason)
                     } else {
                         self.setFailed(id, reason: reason)

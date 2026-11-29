@@ -266,3 +266,14 @@ selected asset, enter the corrected fields and choose Edit selected metadata.
 The audio bytes are unchanged; the manifest is replaced atomically under
 exclusive worker and inventory locks. Never edit an approved asset in place
 while the service is running. Existing offline iPhone recordings are unaffected.
+
+### Recovery of expired or corrupted downloads
+
+Audio retrieval checks the retained artifact digest again before serving.
+A missing or damaged cache is marked repairable, and a matching resubmission
+creates a new job UUID instead of reusing a stale native download identity.
+Operator-cancelled jobs and general processing failures are not automatically
+restarted. Native 404/409 responses re-enter bounded recording discovery;
+401 responses regenerate scoped credentials via bounded retries. A local
+hash mismatch retries the transfer before falling back. Old staged bytes
+are removed only after a durable queue transition.
