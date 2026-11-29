@@ -1,0 +1,18 @@
+{
+  "kind": "edit",
+  "lane": "downloads",
+  "parent": "ff265286ffbdf4b69a9b8e45696b1bb8e539b86e",
+  "message": "Normalize padded Spotify retry delays before bounded integer conversion",
+  "edits": [
+    {
+      "path": "ios/MP3Shelf/Services/SpotifyService.swift",
+      "before": "            guard let seconds = Int(trimmed) else { return nil }\n            return (0...10).contains(seconds) ? max(1, seconds) : nil",
+      "after": "            // Ignore leading zeroes before conversion so valid padded delays\n            // cannot overflow an integer parser.\n            let significant = trimmed.drop(while: { $0 == \"0\" })\n            if significant.isEmpty { return 1 }\n            guard significant.count <= 2, let seconds = Int(significant), seconds <= 10 else { return nil }\n            return max(1, seconds)"
+    },
+    {
+      "path": "ios/Tests/SpotifyRetryAfterPolicyTests.swift",
+      "before": "expect(\"0004\", 4)",
+      "after": "expect(\"0004\", 4)\nexpect(String(repeating: \"0\", count: 128) + \"4\", 4)\nexpect(String(repeating: \"0\", count: 128), 1)\nexpect(String(repeating: \"0\", count: 128) + \"11\", nil)"
+    }
+  ]
+}
