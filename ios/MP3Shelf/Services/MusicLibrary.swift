@@ -1677,6 +1677,30 @@ final class MusicLibrary: ObservableObject {
         }
     }
 
+    /// Import a completed authorized worker artifact without re-encoding AAC.
+    func importWorkerArtifact(from fileURL: URL, extensionName: String,
+                              matching wish: PlaylistWish) throws -> ImportReport {
+        beginImportOperation()
+        defer { endImportOperation() }
+        guard ["mp3", "m4a"].contains(extensionName),
+              let expected = wish.durationSeconds, expected.isFinite, expected > 0,
+              let bytes = try fileURL.resourceValues(forKeys: [.fileSizeKey]).fileSize,
+              bytes > 0, bytes <= 100 * 1024 * 1024 else {
+            throw MusicLibraryError.unsupportedFormat
+        }
+        let staged = manager.temporaryDirectory.appendingPathComponent(UUID().uuidString + "." + extensionName)
+        try manager.moveItem(at: fileURL, to: staged)
+        defer { try? manager.removeItem(at: staged) }
+        let valid = try (extensionName == "mp3" ? DownloadedAudioFormat.isMP3(staged) : DownloadedAudioFormat.isAAC(staged))
+        guard valid else { throw MusicLibraryError.unsupportedFormat }
+        try validateEmbeddedIdentity(fileURL: staged, matching: wish)
+        try Task.checkCancellation()
+        let imported = try addLocalAudio(sourceURL: staged,
+            originalName: "\(wish.artist) - \(wish.title).\(extensionName)",
+            expectedDuration: expected, matching: wish, cancellationAware: true)
+        return ImportReport(imported: imported ? 1 : 0, skipped: imported ? 0 : 1)
+    }
+
     func downloadAudio(from remoteURL: URL, matching wish: PlaylistWish? = nil,
                        attribution: AudioSourceAttribution? = nil) async throws -> ImportReport {
         guard ManualAudioURLPolicy.permits(remoteURL) else {

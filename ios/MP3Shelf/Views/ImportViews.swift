@@ -144,6 +144,22 @@ struct DownloadView: View {
                 .padding(19)
                 .premiumCard(radius: 25)
 
+                NavigationLink { PrivateMediaWorkerView() } label: {
+                    HStack(spacing: 12) {
+                        PremiumIcon(symbol: "server.rack", color: ShelfTheme.mint, size: 44)
+                        VStack(alignment: .leading, spacing: 3) {
+                            Text("Private media worker").font(.subheadline.bold()).foregroundStyle(.white)
+                            Text("Process approved audio and save original quality or MP3")
+                                .font(.caption).foregroundStyle(ShelfTheme.subdued)
+                        }
+                        Spacer(minLength: 0)
+                        Image(systemName: "chevron.right").foregroundStyle(ShelfTheme.mint)
+                    }
+                    .padding(15)
+                    .premiumCard(radius: 19)
+                }
+                .buttonStyle(.plain)
+
                 NavigationLink { DownloadManagerView() } label: {
                     HStack(spacing: 12) {
                         PremiumIcon(symbol: "arrow.down.circle",
@@ -188,6 +204,186 @@ struct DownloadView: View {
             get: { notice != nil }, set: { if !$0 { notice = nil } })) {
             Button("OK", role: .cancel) { notice = nil }
         } message: { Text(notice ?? "") }
+    }
+}
+
+private final class WorkerRejectRedirects: NSObject, URLSessionTaskDelegate {
+    func urlSession(_ session: URLSession, task: URLSessionTask,
+                    willPerformHTTPRedirection response: HTTPURLResponse,
+                    newRequest request: URLRequest,
+                    completionHandler: @escaping (URLRequest?) -> Void) {
+        completionHandler(nil)
+    }
+}
+
+private struct WorkerJobResponse: Decodable {
+    struct Recording: Decodable {
+        let title: String
+        let artist: String
+        let album: String
+        let duration: Double
+    }
+    let id: UUID
+    let state: String
+    let recording: Recording
+    let output: String
+    let fileExtension: String?
+    let error: String?
+
+    enum CodingKeys: String, CodingKey {
+        case id, state, recording, output, error
+        case fileExtension = "extension"
+    }
+}
+
+@MainActor
+private struct PrivateMediaWorkerView: View {
+    @EnvironmentObject private var library: MusicLibrary
+    @State private var origin = ""
+    @State private var token = ""
+    @State private var assetID = ""
+    @State private var jobID = ""
+    @State private var output = "original"
+    @State private var job: WorkerJobResponse?
+    @State private var notice = ""
+    @State private var busy = false
+
+    var body: some View {
+        Form {
+            Section("Private server") {
+                TextField("https://your-worker.example", text: $origin)
+                    .textInputAutocapitalization(.never).autocorrectionDisabled()
+                    .keyboardType(.URL)
+                SecureField("Worker access token", text: $token)
+                    .textInputAutocapitalization(.never).autocorrectionDisabled()
+                Text("Use your own trusted HTTPS worker. The token is kept only in this screen, never in a download link.")
+                    .font(.caption)
+            }
+            Section("Process approved audio") {
+                TextField("Approved asset UUID", text: $assetID)
+                    .textInputAutocapitalization(.never).autocorrectionDisabled()
+                Picker("Output quality", selection: $output) {
+                    Text("Original quality").tag("original")
+                    Text("MP3 V0").tag("mp3")
+                }
+                Button("Submit processing job") { perform(.submit) }
+                Text("The server must already have the authorized recording and metadata. Original Opus needs a separate MP3 job for playback on this iPhone.")
+                    .font(.caption)
+            }
+            Section("Recover or import a job") {
+                TextField("Job UUID", text: $jobID)
+                    .textInputAutocapitalization(.never).autocorrectionDisabled()
+                Button("Refresh job status") { perform(.refresh) }
+                if let job {
+                    Text(job.recording.title).font(.headline)
+                    Text(job.recording.artist)
+                    Text("Status: " + job.state.capitalized)
+                    if let error = job.error { Text(error).font(.caption) }
+                    Text(job.id.uuidString.lowercased()).font(.caption.monospaced()).textSelection(.enabled)
+                    if job.state == "ready" {
+                        if [".m4a", ".mp3"].contains(job.fileExtension ?? "") {
+                            Button("Save to offline library") { perform(.save) }
+                        } else {
+                            Text("This format is not yet supported by native playback. Submit an MP3 job.")
+                                .font(.caption)
+                        }
+                    }
+                }
+                Text("Keep the job UUID to reconnect after closing the app. Processing continues on the private server.")
+                    .font(.caption)
+            }
+            if busy { ProgressView("Contacting worker…") }
+            if !notice.isEmpty { Text(notice).font(.subheadline) }
+        }
+        .navigationTitle("Media worker")
+        .navigationBarTitleDisplayMode(.inline)
+        .disabled(busy || library.isImporting)
+        .onChange(of: origin) { _ in job = nil }
+        .onChange(of: jobID) { _ in
+            if job?.id != UUID(uuidString: jobID) { job = nil }
+        }
+    }
+
+    private enum Operation: Equatable { case submit, refresh, save }
+
+    private func request(_ path: String, method: String = "GET", body: Data? = nil) throws -> URLRequest {
+        guard var components = URLComponents(string: origin.trimmingCharacters(in: .whitespacesAndNewlines)),
+              components.scheme?.lowercased() == "https",
+              let host = components.host, !host.isEmpty,
+              components.user == nil, components.password == nil,
+              components.query == nil, components.fragment == nil,
+              ["", "/"].contains(components.path),
+              token.count >= 32, token.utf8.allSatisfy({ $0 > 32 && $0 < 127 }) else {
+            throw URLError(.badURL)
+        }
+        components.path = path
+        guard let url = components.url else { throw URLError(.badURL) }
+        var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 30)
+        request.httpMethod = method
+        request.setValue("Bearer " + token, forHTTPHeaderField: "Authorization")
+        request.httpBody = body
+        if body != nil { request.setValue("application/json", forHTTPHeaderField: "Content-Type") }
+        return request
+    }
+
+    private func perform(_ operation: Operation) {
+        guard !busy else { return }
+        busy = true
+        notice = ""
+        Task {
+            defer { busy = false }
+            let session = URLSession(configuration: .ephemeral, delegate: WorkerRejectRedirects(), delegateQueue: nil)
+            defer { session.invalidateAndCancel() }
+            do {
+                var request: URLRequest
+                switch operation {
+                case .submit:
+                    guard let asset = UUID(uuidString: assetID) else { throw URLError(.badURL) }
+                    request = try self.request("/v1/jobs", method: "POST", body: JSONEncoder().encode(
+                        ["asset_id": asset.uuidString.lowercased(), "output": output]))
+                case .refresh, .save:
+                    guard let id = UUID(uuidString: jobID) else { throw URLError(.badURL) }
+                    request = try self.request("/v1/jobs/" + id.uuidString.lowercased())
+                }
+                let (data, response) = try await session.data(for: request)
+                guard let http = response as? HTTPURLResponse,
+                      [200, 202].contains(http.statusCode), http.url == request.url,
+                      data.count <= 8192 else { throw URLError(.badServerResponse) }
+                let current = try JSONDecoder().decode(WorkerJobResponse.self, from: data)
+                if operation != .submit && current.id != UUID(uuidString: jobID) {
+                    throw URLError(.badServerResponse)
+                }
+                job = current
+                jobID = current.id.uuidString.lowercased()
+                guard operation == .save else { return }
+                guard current.state == "ready", let ext = current.fileExtension,
+                      [".m4a", ".mp3"].contains(ext), current.recording.duration.isFinite,
+                      current.recording.duration > 0, current.recording.duration <= 3600,
+                      !current.recording.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+                      !current.recording.artist.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+                    throw URLError(.cannotDecodeContentData)
+                }
+                request = try self.request("/v1/jobs/" + jobID + "/audio")
+                let (file, audioResponse) = try await session.download(for: request)
+                defer { try? FileManager.default.removeItem(at: file) }
+                guard let audioHTTP = audioResponse as? HTTPURLResponse, audioHTTP.statusCode == 200,
+                      audioHTTP.url == request.url,
+                      audioHTTP.value(forHTTPHeaderField: "Content-Range") == nil,
+                      audioHTTP.mimeType == (ext == ".mp3" ? "audio/mpeg" : "audio/mp4"),
+                      let bytes = try file.resourceValues(forKeys: [.fileSizeKey]).fileSize,
+                      bytes > 0, bytes <= 100 * 1024 * 1024,
+                      audioHTTP.expectedContentLength == Int64(bytes) else {
+                    throw URLError(.badServerResponse)
+                }
+                try Task.checkCancellation()
+                let wish = PlaylistWish(title: current.recording.title, artist: current.recording.artist,
+                    album: current.recording.album, spotifyURL: nil, durationSeconds: current.recording.duration)
+                notice = try library.importWorkerArtifact(from: file,
+                    extensionName: String(ext.dropFirst()), matching: wish).description
+            } catch {
+                notice = "The private worker request or audio validation failed. Check the HTTPS address, access token, job ID and server status."
+            }
+        }
     }
 }
 

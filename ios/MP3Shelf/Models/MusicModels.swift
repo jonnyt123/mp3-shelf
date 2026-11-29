@@ -563,6 +563,12 @@ enum DownloadedAudioFormat {
         let audio = try AVAudioFile(forReading: url)
         return audio.fileFormat.streamDescription.pointee.mFormatID == kAudioFormatMPEGLayer3
     }
+
+    static func isAAC(_ url: URL) throws -> Bool {
+        let audio = try AVAudioFile(forReading: url)
+        let codec = audio.fileFormat.streamDescription.pointee.mFormatID
+        return [kAudioFormatMPEG4AAC, kAudioFormatMPEG4AAC_HE, kAudioFormatMPEG4AAC_HE_V2].contains(codec)
+    }
 }
 #endif
 
