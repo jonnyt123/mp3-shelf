@@ -11,6 +11,7 @@ import sqlite3
 import threading
 import time
 import uuid
+import unicodedata
 from contextlib import contextmanager
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
@@ -19,6 +20,7 @@ from media_worker import MAX_BYTES, Recording, duration_agrees, probe, process
 
 MAX_JOBS = 32
 MAX_JSON = 8192
+MAX_ASSETS = 256
 FORMATS = {"aac": ".m4a", "opus": ".opus", "mp3": ".mp3"}
 
 
@@ -41,6 +43,19 @@ def identifier(value):
 def digest(path):
     with path.open("rb") as stream:
         return hashlib.file_digest(stream, "sha256").hexdigest()
+
+
+def recording_key(value):
+    # Preserve punctuation/version qualifiers rather than fuzzy-match editions.
+    return " ".join(unicodedata.normalize("NFKC", value).casefold().split())
+
+
+def matching_recording(request, approved):
+    return (recording_key(request["title"]) == recording_key(approved["title"])
+            and recording_key(request["artist"]) == recording_key(approved["artist"])
+            and (not request["album"].strip()
+                 or recording_key(request["album"]) == recording_key(approved["album"]))
+            and duration_agrees(approved["duration"], request["duration"]))
 
 
 class Jobs:
@@ -93,6 +108,42 @@ class Jobs:
         except (ValueError, TypeError, KeyError, UnicodeError, OverflowError):
             raise RequestError(422, "invalid approved asset manifest") from None
         return source, metadata
+
+    def match_and_submit(self, request, output):
+        if not isinstance(request, dict) or set(request) != {"title", "artist", "album", "duration"}:
+            raise RequestError(400, "invalid recording request")
+        for field in ("title", "artist", "album"):
+            value = request[field]
+            if not isinstance(value, str) or len(value) > 1024 or "\x00" in value:
+                raise RequestError(400, "invalid recording request")
+        try:
+            valid_duration = type(request["duration"]) in (int, float) and duration_agrees(
+                request["duration"], request["duration"])
+        except OverflowError:
+            valid_duration = False
+        if not request["title"].strip() or not request["artist"].strip() or not valid_duration:
+            raise RequestError(400, "invalid recording request")
+        if output not in ("original", "mp3"):
+            raise RequestError(400, "unsupported output")
+        matches = []
+        count = 0
+        for manifest in self.assets.glob("*.json"):
+            count += 1
+            if count > MAX_ASSETS:
+                raise RequestError(503, "approved inventory exceeds safe search limit")
+            try:
+                asset_id = identifier(manifest.stem)
+                _, approved = self.asset(asset_id)
+            except RequestError:
+                # An incomplete inventory cannot prove unique identity.
+                raise RequestError(503, "approved inventory needs operator review") from None
+            if matching_recording(request, approved):
+                matches.append(asset_id)
+                if len(matches) > 1:
+                    raise RequestError(409, "multiple approved recordings match")
+        if not matches:
+            raise RequestError(404, "no approved recording matches")
+        return self.submit(matches[0], output)
 
     def submit(self, asset_id, output):
         if output not in ("original", "mp3"):
@@ -227,7 +278,7 @@ class Handler(BaseHTTPRequestHandler):
         if not hmac.compare_digest(self.headers.get("Authorization", "").encode(),
                                    ("Bearer " + self.server.token).encode()):
             raise RequestError(401, "authentication required")
-        if self.path == "/v1/jobs" and self.command == "POST":
+        if self.path in ("/v1/jobs", "/v1/match") and self.command == "POST":
             if self.headers.get("Transfer-Encoding") or self.headers.get_content_type() != "application/json":
                 raise RequestError(400, "expected bounded JSON request")
             try:
@@ -235,11 +286,14 @@ class Handler(BaseHTTPRequestHandler):
                 if not 0 < size <= MAX_JSON:
                     raise ValueError()
                 body = json.loads(self.rfile.read(size))
-                if not isinstance(body, dict) or set(body) != {"asset_id", "output"}:
+                fields = {"asset_id", "output"} if self.path == "/v1/jobs" else {"recording", "output"}
+                if not isinstance(body, dict) or set(body) != fields:
                     raise ValueError()
             except (ValueError, UnicodeError):
                 raise RequestError(400, "invalid job request") from None
-            self.reply(202, self.server.jobs.submit(body["asset_id"], body["output"]))
+            result = (self.server.jobs.submit(body["asset_id"], body["output"]) if self.path == "/v1/jobs"
+                      else self.server.jobs.match_and_submit(body["recording"], body["output"]))
+            self.reply(202, result)
             return
         match = re.fullmatch(r"/v1/jobs/([0-9a-f-]{36})(/audio)?", self.path)
         if not match:

@@ -127,6 +127,25 @@ class ServiceTests(unittest.TestCase):
         self.assertEqual(restarted.status(job["id"])["state"], "failed")
         self.assertEqual(self.call("/v1/jobs/" + job["id"] + "/audio")[0], 409)
 
+    def test_approved_recording_discovery(self):
+        recording = {k: v for k, v in self.metadata.items() if k != "sha256"}
+        body = {"recording": recording, "output": "mp3"}
+        self.assertEqual(self.call("/v1/match", "POST", body, False)[0], 401)
+        status, result, _ = self.call("/v1/match", "POST", body)
+        self.assertEqual(status, 202)
+        self.assertEqual(json.loads(result)["id"], self.submit("mp3")["id"])
+        for field, value in [("artist", "Wrong artist"), ("title", "Fixture remix"),
+                             ("album", "Wrong edition"), ("duration", 5.1)]:
+            changed = {"recording": dict(recording, **{field: value}), "output": "mp3"}
+            self.assertEqual(self.call("/v1/match", "POST", changed)[0], 404)
+        duplicate = str(uuid.uuid4())
+        (self.assets / (duplicate + ".audio")).write_bytes(self.source.read_bytes())
+        (self.assets / (duplicate + ".json")).write_text(json.dumps(self.metadata))
+        self.assertEqual(self.call("/v1/match", "POST", body)[0], 409)
+        (self.assets / (duplicate + ".json")).unlink()
+        (self.assets / (str(uuid.uuid4()) + ".json")).write_text("{}")
+        self.assertEqual(self.call("/v1/match", "POST", body)[0], 503)
+
     def test_capacity_and_invalid_requests(self):
         self.assertEqual(self.call("/v1/jobs", "POST", {"asset_id": "../secret", "output": "mp3"})[0], 400)
         self.assertEqual(self.call("/v1/jobs", "POST", {"asset_id": str(uuid.uuid4()), "output": "mp3"})[0], 404)
