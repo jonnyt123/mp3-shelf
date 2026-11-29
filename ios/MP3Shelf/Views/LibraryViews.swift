@@ -93,8 +93,9 @@ struct LibraryView: View {
             Label(sortMode.rawValue, systemImage: "arrow.up.arrow.down")
                 .font(.caption.weight(.semibold))
                 .foregroundStyle(ShelfTheme.accent)
+                .frame(minWidth: 44, minHeight: 44)
+                .contentShape(Rectangle())
         }
-        .frame(minHeight: 44)
         .accessibilityLabel("Sort songs by \(sortMode.rawValue)")
         .accessibilityHint("Choose the order of songs in your library")
     }
