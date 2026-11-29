@@ -269,6 +269,7 @@ final class SpotifyService: NSObject, ObservableObject {
         var unavailableCount = 0
         var visitedPages = Set<URL>()
         while let url = next {
+            try Task.checkCancellation()
             guard visitedPages.insert(url).inserted, visitedPages.count <= 500 else {
                 throw SpotifyError.api("Spotify returned repeated or excessive track pages.")
             }
