@@ -89,7 +89,17 @@ def run() -> int:
                         str(auth_harness), str(auth_test), "-o", str(executable)],
                        cwd=ROOT, check=True)
         subprocess.run([str(executable)], cwd=ROOT, check=True)
-    print("PASS: source-backed downloader and scoped credential fixtures executed")
+        integrity = pathlib.Path(folder) / "WorkerArtifactIntegrity.swift"
+        integrity.write_text("import Foundation\nimport CryptoKit\nenum PrivateWorkerArtifactIntegrity {\n"
+                             + extract(configuration_source, "static func validDigest(") + "\n"
+                             + extract(configuration_source, "static func verify(_ url: URL, expected:") + "\n}\n",
+                             encoding="utf-8")
+        source = ROOT / "ios/Tests/PrivateWorkerArtifactIntegrityTests.swift"
+        executable = pathlib.Path(folder) / source.stem
+        subprocess.run(["swiftc", "-swift-version", "6", "-warnings-as-errors",
+                        str(integrity), str(source), "-o", str(executable)], cwd=ROOT, check=True)
+        subprocess.run([str(executable)], cwd=ROOT, check=True)
+    print("PASS: source-backed downloader, scoped credential and artifact digest fixtures executed")
     return 0
 
 if __name__ == "__main__":

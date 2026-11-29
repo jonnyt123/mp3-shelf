@@ -14,11 +14,14 @@ class CachePolicyTests(unittest.TestCase):
         migrate(self.db, self.now)
 
     def insert(self, id, state, access):
-        self.db.execute('INSERT INTO jobs VALUES (?,?,?,?)', (id, state, 0, access))
+        self.db.execute('INSERT INTO jobs(id,state,created,last_access) VALUES (?,?,?,?)', (id, state, 0, access))
 
     def test_migration_protects_existing_jobs(self):
         self.assertEqual(expired_ids(self.db, self.now), [])
+        self.assertIsNone(self.db.execute("SELECT artifact_sha256 FROM jobs WHERE id='legacy'").fetchone()[0])
+        self.db.execute("UPDATE jobs SET artifact_sha256=? WHERE id='legacy'", ("a" * 64,))
         migrate(self.db, self.now + 10)
+        self.assertEqual(self.db.execute("SELECT artifact_sha256 FROM jobs WHERE id='legacy'").fetchone()[0], "a" * 64)
         self.assertEqual(self.db.execute("SELECT last_access FROM jobs WHERE id='legacy'").fetchone()[0], self.now)
 
     def test_only_idle_terminal_jobs_expire(self):

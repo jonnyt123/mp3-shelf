@@ -31,6 +31,8 @@ class Manager:
         self.monitor = None
         self.staging = False
         self.closing = False
+        self.asset_rows = []
+        self.job_rows = []
         for folder in (HOME, HOME / "assets", HOME / "data"):
             folder.mkdir(mode=0o700, parents=True, exist_ok=True)
         self.token = load_token(HOME / "token")
@@ -64,14 +66,30 @@ class Manager:
             fields.columnconfigure(index, weight=1)
         self.add_button = ttk.Button(frame, text="Choose and approve local audio…", command=self.add_asset)
         self.add_button.pack(anchor="w", pady=8)
-        self.assets = ttk.Treeview(frame, columns=("title", "artist", "duration"), show="headings", height=5)
+        filters = ttk.Frame(frame)
+        filters.pack(fill="x")
+        self.asset_filter = tk.StringVar()
+        ttk.Label(filters, text="Find approved recordings").pack(side="left")
+        ttk.Entry(filters, textvariable=self.asset_filter).pack(side="left", fill="x", expand=True, padx=8)
+        self.asset_filter.trace_add("write", lambda *_: self.render_inventory())
+        self.assets = ttk.Treeview(frame, columns=("title", "artist", "duration"), show="headings", height=5, selectmode="browse")
         for key, width in (("title", 260), ("artist", 180), ("duration", 100)):
             self.assets.heading(key, text=key.capitalize())
             self.assets.column(key, width=width)
         self.assets.pack(fill="x", pady=5)
-        ttk.Button(frame, text="Process selected approved recording as MP3", command=self.submit_asset).pack(anchor="w")
+        processing = ttk.Frame(frame)
+        processing.pack(fill="x")
+        self.format = tk.StringVar(value="mp3")
+        ttk.Label(processing, text="Output").pack(side="left")
+        ttk.Combobox(processing, textvariable=self.format, values=("mp3", "original"),
+                     state="readonly", width=12).pack(side="left", padx=6)
+        ttk.Button(processing, text="Process selected recording", command=self.submit_asset).pack(side="left")
         ttk.Label(frame, text="Processing jobs", font=("TkDefaultFont", 14, "bold")).pack(anchor="w", pady=(12, 0))
-        self.jobs = ttk.Treeview(frame, columns=("title", "artist", "state", "format"), show="headings")
+        self.job_filter = tk.StringVar(value="all")
+        ttk.Combobox(frame, textvariable=self.job_filter, values=("all", "queued", "running", "ready", "failed"),
+                     state="readonly", width=12).pack(anchor="w")
+        self.job_filter.trace_add("write", lambda *_: self.render_jobs())
+        self.jobs = ttk.Treeview(frame, columns=("title", "artist", "state", "format"), show="headings", selectmode="browse")
         for key, width in (("title", 200), ("artist", 160), ("state", 90), ("format", 80)):
             self.jobs.heading(key, text=key.capitalize())
             self.jobs.column(key, width=width)
@@ -116,8 +134,9 @@ class Manager:
         chosen = self.assets.selection()
         if chosen:
             asset = chosen[0]
+            output = self.format.get()
             self.task(lambda: api(self.token, "/v1/jobs", "POST",
-                                  {"asset_id": asset, "output": "mp3"}), "Processing job submitted.")
+                                  {"asset_id": asset, "output": output}), "Processing job submitted.")
 
     def job_action(self, action):
         chosen = self.jobs.selection()
@@ -195,10 +214,21 @@ class Manager:
                 self.status.set("Private worker ready • 127.0.0.1:8765" if self.ready else
                                 "Managed worker starting or unavailable" if self.managed else "Worker stopped")
                 if rows is not None:
-                    self.replace_rows(self.jobs, rows)
+                    self.job_rows = rows
+                    self.render_jobs()
                 if assets is not None:
-                    self.replace_rows(self.assets, assets)
+                    self.asset_rows = sorted(assets, key=lambda row: (str(row[1][0]).casefold(), str(row[1][1]).casefold(), row[0]))
+                    self.render_inventory()
         self.window.after(2500, self.refresh)
+
+    def render_inventory(self):
+        query = self.asset_filter.get().strip().casefold()
+        self.replace_rows(self.assets, [row for row in self.asset_rows
+                          if query in " ".join(str(v) for v in row[1][:2]).casefold()])
+
+    def render_jobs(self):
+        state = self.job_filter.get()
+        self.replace_rows(self.jobs, [row for row in self.job_rows if state == "all" or row[1][2] == state])
 
     @staticmethod
     def replace_rows(widget, rows):

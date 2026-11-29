@@ -249,3 +249,7 @@ Cancel and rediscover legacy native worker tickets lacking a digest after
 upgrading the service. Cached files with mismatching digests are rejected
 on restart. This detects corruption/substitution relative to the authenticated
 job status; it is not a substitute for trusting the private server.
+
+The Mac manager now supports title/artist filtering, a state filter on jobs,
+and explicit original-quality or MP3 output selection. These filters change
+only the view, never the approved inventory or processing queue.
