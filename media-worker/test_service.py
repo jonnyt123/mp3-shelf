@@ -154,6 +154,22 @@ class ServiceTests(unittest.TestCase):
         (self.assets / (str(uuid.uuid4()) + ".json")).write_text("{}")
         self.assertEqual(self.call("/v1/match", "POST", body)[0], 503)
 
+    def test_idle_cache_expiration_and_active_job_protection(self):
+        from worker_policy import CACHE_IDLE_SECONDS
+        import time
+        ready = self.submit()
+        self.assertTrue(self.jobs.work_once())
+        path = self.jobs.artifact(ready["id"])
+        queued = self.submit("mp3")
+        old = time.time() - CACHE_IDLE_SECONDS - 60
+        with self.jobs.db() as conn:
+            conn.execute("UPDATE jobs SET last_access=?", (old,))
+        self.jobs.evict_expired()
+        self.assertFalse(path.exists())
+        self.assertEqual(self.call("/v1/jobs/" + ready["id"])[0], 404)
+        self.assertEqual(self.jobs.status(queued["id"])["state"], "queued")
+        self.assertNotEqual(self.submit()["id"], ready["id"])
+
     def test_capacity_and_invalid_requests(self):
         self.assertEqual(self.call("/v1/jobs", "POST", {"asset_id": "../secret", "output": "mp3"})[0], 400)
         self.assertEqual(self.call("/v1/jobs", "POST", {"asset_id": str(uuid.uuid4()), "output": "mp3"})[0], 404)

@@ -17,10 +17,11 @@ from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 
 from media_worker import MAX_BYTES, Recording, duration_agrees, probe, process
+from worker_policy import MAX_ACTIVE, MAX_STORED, expired_ids, has_capacity, migrate
 
-MAX_JOBS = 32
+MAX_JOBS = MAX_STORED
 MAX_JSON = 8192
-MAX_ASSETS = 256
+MAX_ASSETS = 4096
 FORMATS = {"aac": ".m4a", "opus": ".opus", "mp3": ".mp3"}
 
 
@@ -71,6 +72,7 @@ class Jobs:
                 asset TEXT NOT NULL, metadata TEXT NOT NULL, hash TEXT NOT NULL,
                 output TEXT NOT NULL, state TEXT NOT NULL, suffix TEXT,
                 error TEXT, created REAL NOT NULL)""")
+            migrate(conn, time.time())
 
     @contextmanager
     def db(self):
@@ -151,16 +153,21 @@ class Jobs:
         _, metadata = self.asset(asset_id)
         serialized = json.dumps(metadata, sort_keys=True, ensure_ascii=True)
         key = hashlib.sha256((asset_id + ":" + output + ":" + serialized).encode()).hexdigest()
+        self.evict_expired()
         with self.db() as conn:
             conn.execute("BEGIN IMMEDIATE")
+            now = time.time()
             existing = conn.execute("SELECT * FROM jobs WHERE cache_key=?", (key,)).fetchone()
             if existing:
+                conn.execute("UPDATE jobs SET last_access=? WHERE id=?", (now, existing["id"]))
                 return self.public(existing)
-            if conn.execute("SELECT count(*) FROM jobs").fetchone()[0] >= MAX_JOBS:
-                raise RequestError(429, "job capacity reached; delete finished jobs")
+            if not has_capacity(conn, maximum=MAX_JOBS, active=MAX_ACTIVE):
+                raise RequestError(429, "job capacity reached; wait or delete finished jobs")
             job_id = str(uuid.uuid4())
-            conn.execute("INSERT INTO jobs VALUES (?,?,?,?,?,?,?,NULL,NULL,?)",
-                         (job_id, key, asset_id, serialized, metadata["sha256"], output, "queued", time.time()))
+            conn.execute("""INSERT INTO jobs
+                (id,cache_key,asset,metadata,hash,output,state,suffix,error,created,last_access)
+                VALUES (?,?,?,?,?,?,?,NULL,NULL,?,?)""",
+                (job_id, key, asset_id, serialized, metadata["sha256"], output, "queued", now, now))
         return self.status(job_id)
 
     @staticmethod
@@ -172,7 +179,10 @@ class Jobs:
 
     def row(self, job_id):
         with self.db() as conn:
+            conn.execute("BEGIN IMMEDIATE")
             row = conn.execute("SELECT * FROM jobs WHERE id=?", (identifier(job_id),)).fetchone()
+            if row:
+                conn.execute("UPDATE jobs SET last_access=? WHERE id=?", (time.time(), row["id"]))
         if not row:
             raise RequestError(404, "job not found")
         return row
@@ -201,6 +211,17 @@ class Jobs:
                 (self.outputs / (job_id + suffix)).unlink(missing_ok=True)
             conn.execute("DELETE FROM jobs WHERE id=?", (job_id,))
 
+    def evict_expired(self):
+        with self.db() as conn:
+            conn.execute("BEGIN IMMEDIATE")
+            ids = expired_ids(conn, time.time())
+            conn.executemany("DELETE FROM jobs WHERE id=?", ((job_id,) for job_id in ids))
+        # Delete files only after the durable DB transaction. Recovery sweeps
+        # any orphan output left by a crash between these two operations.
+        for job_id in ids:
+            for suffix in FORMATS.values():
+                (self.outputs / (job_id + suffix)).unlink(missing_ok=True)
+
     def recover(self):
         # Called under exclusive process lock before any worker starts.
         # TemporaryDirectory cannot clean up after a forced process kill.
@@ -222,7 +243,24 @@ class Jobs:
                     conn.execute("UPDATE jobs SET state='failed', error=? WHERE id=?",
                                  ("Cached audio is missing or invalid; delete and resubmit the job.", row["id"]))
 
+        with self.db() as conn:
+            known = {row[0] for row in conn.execute("SELECT id FROM jobs")}
+        for path in self.outputs.iterdir():
+            if path.suffix not in FORMATS.values():
+                continue
+            try:
+                job_id = identifier(path.stem)
+            except RequestError:
+                continue
+            if job_id not in known and (path.is_file() or path.is_symlink()):
+                path.unlink(missing_ok=True)
+        self.evict_expired()
+
     def work_once(self):
+        # Reserve room for temporary and final artifacts. Keep queued jobs
+        # pending if the host needs storage rather than marking songs failed.
+        if shutil.disk_usage(self.root).free < 2 * MAX_BYTES:
+            return False
         with self.db() as conn:
             conn.execute("BEGIN IMMEDIATE")
             row = conn.execute("SELECT * FROM jobs WHERE state='queued' ORDER BY created LIMIT 1").fetchone()
@@ -244,14 +282,14 @@ class Jobs:
                 path.unlink(missing_ok=True)
                 raise ValueError("approved asset changed")
             with self.db() as conn:
-                conn.execute("UPDATE jobs SET state='ready', suffix=? WHERE id=?", (suffix, row["id"]))
+                conn.execute("UPDATE jobs SET state='ready', suffix=?, last_access=? WHERE id=?", (suffix, time.time(), row["id"]))
         except Exception:
             # No input paths, tokens, or subprocess output in client errors.
             for suffix in FORMATS.values():
                 (self.outputs / (row["id"] + suffix)).unlink(missing_ok=True)
             with self.db() as conn:
-                conn.execute("UPDATE jobs SET state='failed', error=? WHERE id=?",
-                             ("Audio validation or processing failed; check the approved asset.", row["id"]))
+                conn.execute("UPDATE jobs SET state='failed', error=?, last_access=? WHERE id=?",
+                             ("Audio validation or processing failed; check the approved asset.", time.time(), row["id"]))
         return True
 
 
@@ -351,7 +389,11 @@ def serve():
         stop = threading.Event()
 
         def worker():
+            next_cleanup = 0.0
             while not stop.is_set():
+                if time.monotonic() >= next_cleanup:
+                    jobs.evict_expired()
+                    next_cleanup = time.monotonic() + 60
                 if not jobs.work_once():
                     stop.wait(1)
 

@@ -34,8 +34,12 @@ GPL-2.0-or-later. Review distribution obligations before packaging a service.
 ## Private job service
 
 The single-tenant service uses SQLite for durable job state and a single
-processing thread. Its 32-job capacity includes completed and failed jobs;
-delete finished jobs to reclaim capacity. Exact repeat submissions reuse a
+processing thread. Up to 32 jobs may be queued or running, independently of
+a hard 512-job total storage bound. Terminal jobs expire after seven days
+without access; polling, downloads and identical submissions refresh access.
+Active and recently accessed jobs are not evicted. If the hard cap is reached,
+wait for expiration or explicitly delete finished jobs. Expired jobs may be
+resubmitted and receive a new ID. Exact repeat submissions reuse an existing
 job for the same approved manifest and format. An interrupted running job is
 requeued when the process restarts. One worker process per data volume only.
 
@@ -91,7 +95,7 @@ compilation/device testing and reverse-proxy verification remain required.
 
 The authenticated POST /v1/match endpoint accepts
 {"recording":{"title":"...","artist":"...","album":"...","duration":212},"output":"mp3"}.
-It searches at most 256 immutable approved manifests, requires a unique
+It searches at most 4096 immutable approved manifests, requires a unique
 title/artist/duration match and checks album when supplied. Ambiguity returns
 409; incomplete inventory returns 503. A repeated matching submission
 reuses the existing job. GET /v1/health requires the same bearer token and
