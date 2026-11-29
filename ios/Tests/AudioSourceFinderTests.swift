@@ -865,6 +865,46 @@ enum AudioSourceFinderTests {
             AudioSourceFinder.audiusCandidate($0, for: wish)
         } == nil, "an Audius gated download cannot enter the automatic queue")
 
+        // Overlapping pages must retain all rows, including explicit denials.
+        verify((try? AudioSourceFinder.audiusUniqueCandidate([audiusOK, audiusOK], for: wish)) != nil,
+               "identical duplicate Audius rows collapse to one downloadable recording")
+        verify((try? AudioSourceFinder.audiusUniqueCandidate([audiusOK, fallbackAudius], for: wish)) != nil,
+               "equivalent documented download flag aliases agree across pages")
+        for conflicting in [audiusNonDownload, audiusGated, audiusWrongArtist, audiusWrongDuration, audiusSpoof, conflictingAudius] {
+            for rows in [[audiusOK, conflicting], [conflicting, audiusOK]] {
+                do {
+                    _ = try AudioSourceFinder.audiusUniqueCandidate(rows, for: wish)
+                    fatalError("FAIL: contradictory Audius rows must not yield a candidate or a healthy miss")
+                } catch {
+                    verify(true, "conflicting same-ID Audius evidence is retryable regardless of page order")
+                }
+            }
+        }
+        let shiftedAudius = AudioSourceFinder.AudiusTrack(
+            id: "D7KyD", title: "The Song", user: audiusArtist,
+            duration: 213, is_downloadable: true, is_download_gated: false,
+            is_stream_gated: false, is_unlisted: false,
+            download_conditions: nil, permalink: "https://audius.co/the-artist/the-song",
+            license: nil)
+        do {
+            _ = try AudioSourceFinder.audiusUniqueCandidate([audiusOK, shiftedAudius], for: wish)
+            fatalError("FAIL: different runtimes for the same Audius ID must not be ignored")
+        } catch {
+            verify(true, "conflicting duration evidence is not hidden by the matching tolerance")
+        }
+        let distinctAudius = AudioSourceFinder.AudiusTrack(
+            id: "OtherID", title: "The Song", user: audiusArtist,
+            duration: 212, is_downloadable: true, is_download_gated: false,
+            is_stream_gated: false, is_unlisted: false,
+            download_conditions: nil, permalink: "https://audius.co/the-artist/other-song",
+            license: nil)
+        verify((try? AudioSourceFinder.audiusUniqueCandidate([audiusOK, distinctAudius], for: wish)) == nil,
+               "distinct eligible Audius IDs remain ambiguous")
+        verify((try? AudioSourceFinder.audiusUniqueCandidate([audiusNonDownload], for: wish)) == nil,
+               "a single explicitly denied recording remains ineligible")
+        verify((try? AudioSourceFinder.audiusUniqueCandidate([], for: wish)) == nil,
+               "an empty completed Audius search is a healthy miss")
+
         let firstSource = AudioCatalogMatch(
             downloadURL: URL(string: "https://first.example/song.mp3")!,
             itemURL: URL(string: "https://first.example/song")!,

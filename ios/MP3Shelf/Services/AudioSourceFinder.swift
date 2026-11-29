@@ -1639,30 +1639,48 @@ extension AudioSourceFinder {
             sourceName: "Audius (artist-enabled download)")
     }
 
+    /// Search pages can overlap or expose inconsistent cached track metadata.
+    /// Retain ineligible rows as evidence: an explicit denial must not be
+    /// silently discarded when another row for the same ID permits download.
+    static func audiusUniqueCandidate(_ tracks: [AudiusTrack],
+                                      for wish: PlaylistWish) throws -> AudioCatalogMatch? {
+        var candidates: [AudioCatalogMatch] = []
+        for group in Dictionary(grouping: tracks, by: { $0.id }).values {
+            let eligible = group.compactMap { audiusCandidate($0, for: wish) }
+            guard let first = eligible.first else { continue }
+            guard eligible.count == group.count,
+                  eligible.allSatisfy({ $0.downloadURL == first.downloadURL &&
+                                       $0.itemURL == first.itemURL }),
+                  group.allSatisfy({ $0.duration == group.first?.duration }) else {
+                throw SourceError.unavailable
+            }
+            candidates.append(first)
+        }
+        // Separate IDs are distinct recording evidence even if the metadata
+        // and duration match. Identical duplicate rows are not ambiguity.
+        return candidates.count == 1 ? candidates.first : nil
+    }
+
     static func findAudius(for wish: PlaylistWish,
                            allowsCellular: Bool = false) async throws -> AudioCatalogMatch? {
         guard !wish.artist.isEmpty, !wish.title.isEmpty else { return nil }
-        var candidates: [String: AudioCatalogMatch] = [:]
+        var tracks: [AudiusTrack] = []
         for page in 1...maxAudiusPages {
             try Task.checkCancellation()
             let response: AudiusSearchResponse = try await requestJSON(
                 audiusSearchURL(for: wish, page: page), allowsCellular: allowsCellular)
             try Task.checkCancellation()
-            for match in response.data.compactMap({ audiusCandidate($0, for: wish) }) {
-                candidates[match.downloadURL.absoluteString] = match
-                // Distinct exact-looking downloadable files can be different
-                // masters or versions. Never select one arbitrarily.
-                if candidates.count > 1 { return nil }
-            }
-            // A full final page cannot certify uniqueness. Return a retryable
-            // catalog error instead of automatically importing a possible
-            // wrong recording; do not request unbounded pages per playlist song.
+            // Reject an endpoint that ignores our requested limit rather than
+            // accumulating unbounded results or certifying incomplete pages.
+            guard response.data.count <= audiusPageSize else { throw SourceError.unavailable }
+            tracks.append(contentsOf: response.data)
             if audiusHasUninspectedResults(returned: response.data.count, page: page) {
                 throw SourceError.unavailable
             }
             if response.data.count < audiusPageSize { break }
         }
-        return candidates.count == 1 ? candidates.values.first : nil
+        try Task.checkCancellation()
+        return try audiusUniqueCandidate(tracks, for: wish)
     }
 }
 
