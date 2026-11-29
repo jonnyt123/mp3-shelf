@@ -1,0 +1,23 @@
+{
+  "kind": "edit",
+  "lane": "playback",
+  "parent": "6d37b785d43c7c195b80f18ffb5a91d9a6bfee92",
+  "message": "Prevent duplicate shuffle cycle entries after removing and re-adding recordings",
+  "edits": [
+    {
+      "path": "ios/MP3Shelf/Models/PlaybackOrder.swift",
+      "before": "        remainingShuffle.removeAll { !available.contains($0) }\n        playHistory.removeAll { !available.contains($0) }",
+      "after": "        remainingShuffle.removeAll { !available.contains($0) }\n        playHistory.removeAll { !available.contains($0) }\n        nextCycleOrder.removeAll { !available.contains($0) }"
+    },
+    {
+      "path": "ios/MP3Shelf/Models/PlaybackOrder.swift",
+      "before": "        queueIDs.remove(at: index)\n        remainingShuffle.removeAll { $0 == id }\n        playHistory.removeAll { $0 == id }",
+      "after": "        queueIDs.remove(at: index)\n        remainingShuffle.removeAll { $0 == id }\n        playHistory.removeAll { $0 == id }\n        nextCycleOrder.removeAll { $0 == id }"
+    },
+    {
+      "path": "ios/Tests/PlaybackOrderTests.swift",
+      "before": "        print(\"PASS PlaybackOrder:",
+      "after": "        // Removing and explicitly re-adding a recording must not duplicate it in the next cycle.\n        for removeFromCatalog in [false, true] {\n            order.reset(queue: songs, current: songs[0], shuffled: true)\n            if removeFromCatalog {\n                order.retainAvailable(Set(songs.filter { $0 != songs[1] }))\n            } else {\n                assert(order.removeUpcoming(songs[1]))\n            }\n            order.select(songs[1])\n            while order.next(automatic: true, loop: .off) != nil {}\n            let nextCycle = order.upcomingIDs(limit: 20, loop: .all)\n            assert(nextCycle.count == songs.count - 1)\n            assert(Set(nextCycle).count == nextCycle.count)\n            assert(!nextCycle.contains(order.currentID!))\n            for expected in nextCycle {\n                assert(order.next(automatic: true, loop: .all) == expected)\n            }\n            assert(order.next(automatic: true, loop: .off) == nil)\n        }\n\n        print(\"PASS PlaybackOrder:"
+    }
+  ]
+}
