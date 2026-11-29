@@ -89,6 +89,15 @@ enum PlaylistCSVTests {
         let tab = "Track Name\tArtist Name\nHello\tA Singer\n"
         let tabRows = try PlaylistCSV.parse(Data(tab.utf8))
         check(tabRows.first?.artist == "A Singer", "TSV support")
+        let semicolon = "Title;Artist;Album;Duration Seconds\n\"First; Live\";\"Band, Inc.\";Album;120.5\nSecond;Band;Album;42\nSecond;Band;Album;42\n"
+        let semicolonRows = try PlaylistCSV.parse(Data(semicolon.utf8))
+        check(semicolonRows.map(\.title) == ["First; Live", "Second", "Second"] &&
+              semicolonRows[0].artist == "Band, Inc." &&
+              semicolonRows.map(\.durationSeconds) == [120.5, 42, 42],
+              "semicolon playlist exports preserve quoted metadata, durations and duplicates")
+        let commaWithSemicolons = try PlaylistCSV.parse(Data("Title,Artist,Notes;extra;detail;more\nSong,Band,ignored\n".utf8))
+        check(commaWithSemicolons.map(\.title) == ["Song"],
+              "recognized title header wins over punctuation inside unrelated headings")
         let quotedTabHeader = "\nTitle\tArtist\t\"Notes, extra, more, details\"\nFirst\tBand\tignored\nFirst\tBand\tignored\n"
         let quotedTabRows = try PlaylistCSV.parse(Data(quotedTabHeader.utf8))
         check(quotedTabRows.map(\.title) == ["First", "First"] && quotedTabRows.allSatisfy { $0.artist == "Band" },
