@@ -6,6 +6,7 @@ import YouTubeKit
 actor NativeAudioEngine {
     static let shared = NativeAudioEngine()
     private var resolving = false
+    private var extractorRetryAt: ContinuousClock.Instant?
     private var resolutionWaiters: [(UUID, CheckedContinuation<Void, Error>)] = []
 
     private func acquireResolution() async throws {
@@ -32,8 +33,10 @@ actor NativeAudioEngine {
 
     enum Failure: LocalizedError, SourceLookupRetryableError {
         case searchHTTP(Int), unreadableSearch, oversizedSearch, noAudio, mediaResponse(Int, String), changedRecording, extractionFailed(String), networkUnavailable, queueUnavailable
+        case extractorCoolingDown
         var shouldRetrySourceLookup: Bool {
             switch self {
+            case .extractorCoolingDown: return true
             case .searchHTTP(let status), .mediaResponse(let status, _):
                 return BackgroundTransferRetryPolicy.isTemporaryHTTP(status)
             default: return false
@@ -48,6 +51,7 @@ actor NativeAudioEngine {
             case .mediaResponse(let code, let type): return "The resolved source returned HTTP \(code) (\(type)) instead of supported AAC audio."
             case .changedRecording: return "The resolved recording no longer matches this song's identity and length."
             case .extractionFailed(let reason): return "Audio extraction failed (\(reason)). Try another recording; the source may have changed or restricted this one."
+            case .extractorCoolingDown: return "YouTube’s player could not be read. Try this source again in a minute or choose another source."
             case .networkUnavailable: return "Open MP3 Shelf on Wi-Fi, or allow cellular for this playlist."
             case .queueUnavailable: return "The transfer queue is full or this song is no longer in the playlist."
             }
@@ -110,6 +114,10 @@ actor NativeAudioEngine {
         guard RecordingMatcher.validID(candidate.id) else { throw Failure.changedRecording }
         try await acquireResolution()
         defer { releaseResolution() }
+        try Task.checkCancellation()
+        if let extractorRetryAt, ContinuousClock.now < extractorRetryAt {
+            throw Failure.extractorCoolingDown
+        }
         let connection = session(allowsCellular: allowsCellular)
         defer { connection.invalidateAndCancel() }
         do {
@@ -143,6 +151,10 @@ actor NativeAudioEngine {
                         licenseURL: nil, sourceName: "MP3 Shelf matching · YouTube")
                 }
             }
+        } catch is SignatureSolverError {
+            try Task.checkCancellation()
+            extractorRetryAt = ContinuousClock.now.advanced(by: .seconds(60))
+            throw Failure.extractorCoolingDown
         } catch let error as YouTubeKitError {
             try Task.checkCancellation()
             throw Failure.extractionFailed(error.rawValue)
