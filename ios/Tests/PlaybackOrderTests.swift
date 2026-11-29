@@ -181,6 +181,19 @@ struct PlaybackOrderTests {
         assert(order.next(automatic: true, loop: .all) == songs[0])
         assert(order.upcomingIDs(limit: 10, loop: .all) == [songs[1], songs[2]])
 
+        // A large sequential queue needs only the requested window, even when it wraps.
+        let libraryQueue = (0..<10_000).map { _ in UUID() }
+        let penultimate = libraryQueue.count - 2
+        order.reset(queue: libraryQueue, current: libraryQueue[penultimate], shuffled: false)
+        let last = libraryQueue[penultimate + 1]
+        assert(order.upcomingIDs(limit: 3, loop: .all) == [last, libraryQueue[0], libraryQueue[1]])
+        assert(order.editableUpcomingIDs(limit: 3) == [last])
+        assert(order.next(automatic: true, loop: .off) == last)
+        order.retainAvailable(Set(libraryQueue.dropLast()))
+        assert(order.upcomingIDs(limit: 3, loop: .off) == Array(libraryQueue.prefix(3)))
+        assert(order.editableUpcomingIDs(limit: 3) == Array(libraryQueue.prefix(3)))
+        assert(order.next(automatic: true, loop: .off) == libraryQueue[0])
+
         // At a Repeat All shuffle boundary, expose eligible next-cycle candidates.
         order.reset(queue: [songs[0], songs[1]], current: songs[0], shuffled: true)
         assert(order.next(automatic: true, loop: .off) == songs[1])

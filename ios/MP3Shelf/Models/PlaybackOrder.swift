@@ -158,12 +158,10 @@ struct PlaybackOrder {
         guard limit > 0, let currentID else { return [] }
         if isShuffled { return Array(remainingShuffle.prefix(limit)) }
         guard let position = queueIDs.firstIndex(of: currentID) else { return [] }
-        let pending = queueIDs.dropFirst(position + 1).filter { $0 != unavailableAnchor }
+        let pending = queueIDs.suffix(from: position + 1)
         if !pending.isEmpty { return Array(pending.prefix(limit)) }
-        // If the last selected song was deleted, Next wraps to surviving
-        // recordings even with Repeat Off. Expose that recovery queue to the
-        // editor rather than showing an empty queue while Next can advance.
-        return unavailableAnchor == currentID ? Array(playableIDs.prefix(limit)) : []
+        // Only the current position can be a deleted anchor.
+        return unavailableAnchor == currentID ? Array(queueIDs.prefix(position).prefix(limit)) : []
     }
 
     /// Reorder the currently pending queue without resetting listening history.
@@ -279,18 +277,12 @@ struct PlaybackOrder {
             return Array(remainingShuffle.prefix(limit))
         }
         guard let index = queueIDs.firstIndex(of: currentID) else { return [] }
-        var result = Array(queueIDs.dropFirst(index + 1).filter { $0 != unavailableAnchor }.prefix(limit))
-        // Recovery after deleting the last selected recording wraps to the
-        // surviving queue even with Repeat Off. Keep the preview consistent
-        // with next(automatic:loop:) and canAdvanceAutomatically(loop:).
-        if result.isEmpty && unavailableAnchor == currentID {
-            return Array(playableIDs.prefix(limit))
-        }
-        if result.count < limit && loop == .all && playableIDs.count > 1 {
-            // Show each distinct upcoming recording once, excluding the current selection.
-            let shown = Set(result)
-            let wrapped = playableIDs.filter { $0 != currentID && !shown.contains($0) }
-            result += Array(wrapped.prefix(limit - result.count))
+        // Queue IDs are distinct; the only unavailable ID can be the current
+        // anchor. The suffix and prefix on either side are already playable.
+        var result = Array(queueIDs.suffix(from: index + 1).prefix(limit))
+        let recoveringAtEnd = result.isEmpty && unavailableAnchor == currentID
+        if result.count < limit && (loop == .all || recoveringAtEnd) {
+            result.append(contentsOf: queueIDs.prefix(index).prefix(limit - result.count))
         }
         return result
     }
