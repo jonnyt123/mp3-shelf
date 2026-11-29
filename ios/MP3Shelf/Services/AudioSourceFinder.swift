@@ -142,8 +142,7 @@ enum AudioSourceFinder {
     }
 
     static func recordingDurationTolerance(_ expected: Double) -> Double {
-        guard expected.isFinite, expected > 0 else { return 0 }
-        return min(4.0, max(0.5, expected * 0.03))
+        RecordingDurationPolicy.tolerance(for: expected)
     }
 
     static func exactMetadataMatch(title: String, creator: String, wish: PlaylistWish) -> Bool {
@@ -1623,7 +1622,7 @@ extension AudioSourceFinder {
               !track.id.isEmpty, track.id.count <= 120,
               track.id.range(of: #"^[A-Za-z0-9_-]+$"#, options: .regularExpression) != nil,
               let duration = track.duration, duration > 0, duration <= 3600,
-              wish.durationSeconds.map({ abs($0 - duration) <= 4.0 }) ?? true
+              wish.durationSeconds.map({ RecordingDurationPolicy.agrees(measured: duration, expected: $0) }) ?? true
         else { return nil }
 
         // Resolve only an explicit track path on the trusted Audius origin.

@@ -1070,7 +1070,8 @@ final class MusicLibrary: ObservableObject {
                     let asset = AVURLAsset(url: staged)
                     let playbackProbe = try AVAudioPlayer(contentsOf: staged)
                     let duration = playbackProbe.duration
-                    if let expectedDuration, abs(duration - expectedDuration) > 4 {
+                    if let expectedDuration,
+                       !RecordingDurationPolicy.agrees(measured: duration, expected: expectedDuration) {
                         throw MusicLibraryError.recordingDurationMismatch
                     }
                     let metadata = asset.commonMetadata
@@ -2137,7 +2138,8 @@ private final class ShelfPCMConversion {
         let duration = Double(context.file.length) / format.sampleRate
         guard duration.isFinite, duration > 0 else { throw MusicLibraryError.downloadFailed }
         guard duration <= 3600 else { throw MusicLibraryError.conversionTooLong }
-        if let expectedDuration, abs(duration - expectedDuration) > 4 {
+        if let expectedDuration,
+           !RecordingDurationPolicy.agrees(measured: duration, expected: expectedDuration) {
             throw MusicLibraryError.recordingDurationMismatch
         }
         let pointer = Unmanaged.passUnretained(context).toOpaque()

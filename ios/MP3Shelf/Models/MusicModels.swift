@@ -275,6 +275,20 @@ struct MusicTrack: Identifiable, Codable, Hashable {
     }
 }
 
+/// Recording-duration evidence must agree before media is selected and again
+/// before decoded audio is published. Short recordings retain a tighter bound.
+enum RecordingDurationPolicy {
+    static let maximumDifference: TimeInterval = 2
+    static func tolerance(for expected: TimeInterval) -> TimeInterval {
+        guard expected.isFinite, expected > 0 else { return 0 }
+        return min(maximumDifference, max(0.5, expected * 0.03))
+    }
+    static func agrees(measured: TimeInterval, expected: TimeInterval) -> Bool {
+        guard measured.isFinite, measured > 0, expected.isFinite, expected > 0 else { return false }
+        return abs(measured - expected) <= tolerance(for: expected)
+    }
+}
+
 struct PlaylistWish: Identifiable, Codable, Hashable, Sendable {
     var id: UUID = UUID()
     var title: String

@@ -457,6 +457,15 @@ enum AudioSourceFinderTests {
         verify(openverseTimed(.infinity, wish) == nil, "non-finite Openverse runtime rejected")
         verify(openverseTimed(12000, shortOpenverseWish) == nil, "short preview cannot use full-track tolerance")
         verify(openverseTimed(15000, shortOpenverseWish) != nil, "exact short track duration accepted")
+        verify(openverseTimed(214000, wish) != nil && openverseTimed(210000, wish) != nil,
+               "catalog runtime exactly two seconds from expected is eligible")
+        verify(openverseTimed(214010, wish) == nil && openverseTimed(209990, wish) == nil,
+               "catalog runtime outside two seconds is rejected in either direction")
+        verify(openverseTimed(15500, shortOpenverseWish) != nil && openverseTimed(15510, shortOpenverseWish) == nil,
+               "short recording keeps tighter half-second tolerance")
+        verify(!RecordingDurationPolicy.agrees(measured: .infinity, expected: 212) &&
+               !RecordingDurationPolicy.agrees(measured: 212, expected: 0),
+               "final media policy rejects invalid duration evidence")
         let catalogHTML = Data("<html>error</html>".utf8)
         let catalogResponse = HTTPURLResponse(url: URL(string: "https://api.openverse.org/v1/audio/")!, statusCode: 200, httpVersion: nil, headerFields: ["Content-Type": "application/json"])!
         verify((try? AudioSourceFinder.validatedCatalogBody(catalogHTML, response: catalogResponse, maximumBytes: 1000)) == nil, "HTML masquerading as catalog JSON rejected")

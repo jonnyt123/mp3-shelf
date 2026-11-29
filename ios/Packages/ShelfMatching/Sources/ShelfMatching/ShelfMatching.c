@@ -63,7 +63,9 @@ ShelfMatchResult ShelfMatchEvaluate(const ShelfMatchInput *input) {
         input->requested_duration <= 0 || input->candidate_duration <= 0) {
         result.decision = ShelfMatchReview; result.reason = ShelfMatchUnknownDuration; return result;
     }
-    if (fabs(input->requested_duration - input->candidate_duration) > 4.0) {
+    /* Keep this bound aligned with RecordingDurationPolicy in Swift. */
+    double tolerance = fmin(2.0, fmax(0.5, input->requested_duration * 0.03));
+    if (fabs(input->requested_duration - input->candidate_duration) > tolerance) {
         result.decision = ShelfMatchRejected; result.reason = ShelfMatchWrongDuration; return result;
     }
     result.score += 10;
