@@ -271,6 +271,7 @@ extension TimeInterval {
 
 struct PlaybackErrorBanner: View {
     @EnvironmentObject private var playback: PlaybackController
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     private var retryButton: some View {
         Button {
@@ -301,16 +302,13 @@ struct PlaybackErrorBanner: View {
                     .font(.callout)
                     .fixedSize(horizontal: false, vertical: true)
                     .accessibilityAddTraits(.isHeader)
-                ViewThatFits(in: .horizontal) {
-                    HStack {
-                        retryButton
-                        Spacer(minLength: 12)
-                        dismissButton
-                    }
-                    VStack(alignment: .leading, spacing: 4) {
-                        retryButton
-                        dismissButton
-                    }
+                let layout = dynamicTypeSize.isAccessibilitySize
+                    ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4))
+                    : AnyLayout(HStackLayout(spacing: 12))
+                layout {
+                    retryButton
+                    if !dynamicTypeSize.isAccessibilitySize { Spacer(minLength: 12) }
+                    dismissButton
                 }
             }
             .padding().background(ShelfTheme.surface)
