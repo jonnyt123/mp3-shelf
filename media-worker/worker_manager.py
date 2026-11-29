@@ -28,6 +28,7 @@ class Manager:
         self.managed = False
         self.ready = False
         self.operation = None
+        self.monitor = None
         self.staging = False
         self.closing = False
         for folder in (HOME, HOME / "assets", HOME / "data"):
@@ -88,6 +89,8 @@ class Manager:
         if self.operation is not None:
             return
         self.operation = threading.Thread(target=self.run_task, args=(work, success), daemon=False)
+        self.start_button.configure(state="disabled")
+        self.stop_button.configure(state="disabled")
         self.operation.start()
 
     def run_task(self, work, success):
@@ -180,46 +183,69 @@ class Manager:
                 self.window.destroy()
                 return
         else:
-            # Read-only snapshots are bounded; preserve selection between refreshes.
-            try:
-                self.managed = registered()
-            except (OSError, subprocess.TimeoutExpired):
-                self.managed = False
-            try:
-                self.ready = api(self.token, "/v1/health").get("status") == "ready"
-            except Exception:
-                self.ready = False
-            self.start_button.configure(state="disabled" if self.managed or self.ready or self.operation else "normal")
-            self.stop_button.configure(state="normal" if self.managed and not self.operation else "disabled")
-            self.status.set("Private worker ready • 127.0.0.1:8765" if self.ready else
-                            "Managed worker starting or unavailable" if self.managed else "Worker stopped")
-            try:
-                rows = snapshot(HOME / "data/jobs.sqlite3")
-                selected = self.jobs.selection()
-                self.jobs.delete(*self.jobs.get_children())
-                for id, metadata, state, output in rows:
-                    self.jobs.insert("", "end", iid=id, values=(metadata["title"], metadata["artist"], state, output))
-                self.jobs.selection_set([id for id in selected if self.jobs.exists(id)])
-                selected_assets = self.assets.selection()
-                self.assets.delete(*self.assets.get_children())
-                for i, path in enumerate((HOME / "assets").glob("*.json")):
-                    if i >= 4096:
-                        break
-                    if path.is_symlink() or path.stat().st_size > 8192:
-                        continue
-                    try:
-                        import uuid
-                        if str(uuid.UUID(path.stem)) != path.stem:
-                            continue
-                        metadata = json.loads(path.read_text("utf-8"))
-                        self.assets.insert("", "end", iid=path.stem, values=(
-                            metadata["title"], metadata["artist"], metadata["duration"]))
-                    except (OSError, ValueError, KeyError, tk.TclError):
-                        continue
-                self.assets.selection_set([id for id in selected_assets if self.assets.exists(id)])
-            except (OSError, sqlite3.Error, ValueError, KeyError):
-                pass
+            # Poll in a background thread; Tk widgets are only changed here.
+            if self.monitor is None:
+                self.monitor = threading.Thread(target=self.collect_snapshot, daemon=True)
+                self.monitor.start()
+            elif not self.monitor.is_alive():
+                self.monitor = None
+                self.managed, self.ready, rows, assets = self.monitor_result
+                self.start_button.configure(state="disabled" if self.managed or self.ready or self.operation else "normal")
+                self.stop_button.configure(state="normal" if self.managed and not self.operation else "disabled")
+                self.status.set("Private worker ready • 127.0.0.1:8765" if self.ready else
+                                "Managed worker starting or unavailable" if self.managed else "Worker stopped")
+                if rows is not None:
+                    self.replace_rows(self.jobs, rows)
+                if assets is not None:
+                    self.replace_rows(self.assets, assets)
         self.window.after(2500, self.refresh)
+
+    @staticmethod
+    def replace_rows(widget, rows):
+        selected = widget.selection()
+        # Avoid resetting scroll/selection when the snapshot hasn't changed.
+        current = [(id, tuple(str(v) for v in widget.item(id, "values"))) for id in widget.get_children()]
+        expected = [(id, tuple(str(v) for v in values)) for id, values in rows]
+        if current == expected:
+            return
+        widget.delete(*widget.get_children())
+        for id, values in rows:
+            widget.insert("", "end", iid=id, values=values)
+        widget.selection_set([id for id in selected if widget.exists(id)])
+
+    def collect_snapshot(self):
+        managed, ready, rows, assets = False, False, None, None
+        try:
+            managed = registered()
+        except (OSError, subprocess.TimeoutExpired):
+            pass
+        try:
+            ready = api(self.token, "/v1/health").get("status") == "ready"
+        except Exception:
+            pass
+        try:
+            rows = [(id, (metadata["title"], metadata["artist"], state, output))
+                    for id, metadata, state, output in snapshot(HOME / "data/jobs.sqlite3")]
+        except (OSError, sqlite3.Error, ValueError, KeyError, TypeError):
+            pass
+        try:
+            import uuid
+            assets = []
+            for i, path in enumerate((HOME / "assets").glob("*.json")):
+                if i >= 4096:
+                    break
+                try:
+                    if path.is_symlink() or not path.is_file() or path.stat().st_size > 8192:
+                        continue
+                    if str(uuid.UUID(path.stem)) != path.stem:
+                        continue
+                    metadata = json.loads(path.read_text("utf-8"))
+                    assets.append((path.stem, (metadata["title"], metadata["artist"], metadata["duration"])))
+                except (OSError, ValueError, KeyError, TypeError):
+                    continue
+        except OSError:
+            assets = None
+        self.monitor_result = (managed, ready, rows, assets)
 
     def close(self):
         if self.closing:

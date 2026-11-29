@@ -76,7 +76,20 @@ def run() -> int:
                 str(harness), str(source), "-o", str(executable)
             ], cwd=ROOT, check=True)
             subprocess.run([str(executable)], cwd=ROOT, check=True)
-    print("PASS: both source-backed downloader policy fixtures executed")
+        # Test the actual CryptoKit method body against the server's stable
+        # HMAC vector. Keep Apple cryptography in the Mac verification gate.
+        configuration_source = (ROOT / "ios/MP3Shelf/Views/ImportViews.swift").read_text(encoding="utf-8")
+        method = extract(configuration_source, "static func scopedDownloadAuthorization(")
+        auth_harness = pathlib.Path(folder) / "WorkerAuthorization.swift"
+        auth_harness.write_text("import Foundation\nimport CryptoKit\nenum PrivateWorkerConfiguration {\n"
+                                + method + "\n}\n", encoding="utf-8")
+        auth_test = ROOT / "ios/Tests/PrivateWorkerDownloadAuthTests.swift"
+        executable = pathlib.Path(folder) / auth_test.stem
+        subprocess.run(["swiftc", "-swift-version", "6", "-warnings-as-errors",
+                        str(auth_harness), str(auth_test), "-o", str(executable)],
+                       cwd=ROOT, check=True)
+        subprocess.run([str(executable)], cwd=ROOT, check=True)
+    print("PASS: source-backed downloader and scoped credential fixtures executed")
     return 0
 
 if __name__ == "__main__":

@@ -229,3 +229,10 @@ copies job UUIDs, cancels queued jobs, retries failed jobs and deletes terminal
 jobs. Running jobs finish before graceful service shutdown; individual running
 job cancellation is intentionally not provided. This local app is not signed,
 notarized, self-contained or yet verified on macOS.
+
+The Mac release runner now checks a stable scoped-download HMAC vector by
+compiling the actual native CryptoKit method body. Python tests cover the
+same protocol and launch-agent configuration without starting a Mac service.
+The manager performs worker status and inventory polling outside its UI
+thread. macOS-specific launchd execution, app opening and device transfers
+must still be tested locally.
