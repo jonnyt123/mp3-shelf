@@ -1,0 +1,7 @@
+{
+  "kind": "compose",
+  "lane": "integration",
+  "sourceLane": "playback",
+  "source": "90c1d0ecf652d7e956809df0dad7c6a3a9ce872a",
+  "message": "Prevent duplicate shuffle cycle entries after removing and re-adding recordings"
+}

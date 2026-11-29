@@ -1,0 +1,7 @@
+{
+  "kind": "compose",
+  "lane": "integration",
+  "sourceLane": "playback",
+  "source": "5bcd577353b8a9bf6a2687941fd08f3ac28cd2cf",
+  "message": "Deduplicate recovered shuffle cycle candidates and remove stale anchors"
+}

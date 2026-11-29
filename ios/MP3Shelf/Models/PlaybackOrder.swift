@@ -44,6 +44,7 @@ struct PlaybackOrder {
             queueIDs.removeAll { $0 == removed }
             remainingShuffle.removeAll { $0 == removed }
             playHistory.removeAll { $0 == removed }
+            nextCycleOrder.removeAll { $0 == removed }
         }
         currentID = id
         unavailableAnchor = nil
@@ -82,6 +83,7 @@ struct PlaybackOrder {
         queueIDs.removeAll { !available.contains($0) && $0 != anchor }
         remainingShuffle.removeAll { !available.contains($0) }
         playHistory.removeAll { !available.contains($0) }
+        nextCycleOrder.removeAll { !available.contains($0) }
         // The removed current song may have been the final item in a shuffle
         // cycle. An empty pending cycle must not strand surviving recordings:
         // rebuild from the available library, excluding the deleted anchor.
@@ -220,6 +222,7 @@ struct PlaybackOrder {
         queueIDs.remove(at: index)
         remainingShuffle.removeAll { $0 == id }
         playHistory.removeAll { $0 == id }
+        nextCycleOrder.removeAll { $0 == id }
         if unavailableAnchor == currentID && queueIDs.count == 1 {
             queueIDs.removeAll()
             unavailableAnchor = nil
@@ -278,9 +281,9 @@ struct PlaybackOrder {
     private func nextCycleCandidates(excluding current: UUID) -> [UUID] {
         let eligible = playableIDs.filter { $0 != current }
         let allowed = Set(eligible)
-        let ordered = nextCycleOrder.filter { allowed.contains($0) }
-        let included = Set(ordered)
-        return ordered + eligible.filter { !included.contains($0) }
+        var included = Set<UUID>()
+        let ordered = nextCycleOrder.filter { allowed.contains($0) && included.insert($0).inserted }
+        return ordered + eligible.filter { included.insert($0).inserted }
     }
 
     func upcomingIDs(limit: Int, loop: PlaybackLoopMode) -> [UUID] {

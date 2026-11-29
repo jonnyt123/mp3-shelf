@@ -1,0 +1,18 @@
+{
+  "kind": "edit",
+  "lane": "ux",
+  "parent": "a5d830cf01cbfebd4135d66552a6fbe3305d45bd",
+  "message": "Expand playback recovery button hit regions at accessibility text sizes",
+  "edits": [
+    {
+      "path": "ios/MP3Shelf/Views/MainView.swift",
+      "before": "            Text(\"Retry\")\n                .frame(minWidth: 44, minHeight: 44)\n                .contentShape(Rectangle())",
+      "after": "            Text(\"Retry\")\n                .fixedSize(horizontal: false, vertical: true)\n                .frame(minWidth: 44, maxWidth: dynamicTypeSize.isAccessibilitySize ? .infinity : nil, minHeight: 44, alignment: .leading)\n                .contentShape(Rectangle())"
+    },
+    {
+      "path": "ios/MP3Shelf/Views/MainView.swift",
+      "before": "            Text(\"Dismiss\")\n                .frame(minWidth: 44, minHeight: 44)\n                .contentShape(Rectangle())",
+      "after": "            Text(\"Dismiss\")\n                .fixedSize(horizontal: false, vertical: true)\n                .frame(minWidth: 44, maxWidth: dynamicTypeSize.isAccessibilitySize ? .infinity : nil, minHeight: 44, alignment: .leading)\n                .contentShape(Rectangle())"
+    }
+  ]
+}
