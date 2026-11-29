@@ -211,6 +211,21 @@ struct PlaybackOrderTests {
         assert(order.upcomingIDs(limit: 1, loop: .all) == [songs[0]])
         assert(order.next(automatic: true, loop: .all) == songs[0])
 
+        // Repeat All must preview the exact next shuffled cycle, not source order.
+        order.reset(queue: songs, current: songs[0], shuffled: true)
+        for _ in 1..<songs.count { _ = order.next(automatic: true, loop: .off) }
+        let boundary = order.currentID!
+        let removed = songs.first { $0 != boundary }!
+        order.retainAvailable(Set(songs.filter { $0 != removed }))
+        let preview = order.upcomingIDs(limit: 10, loop: .all)
+        assert(preview.count == songs.count - 2)
+        assert(!preview.contains(boundary) && !preview.contains(removed))
+        assert(order.upcomingIDs(limit: 10, loop: .off).isEmpty)
+        for expected in preview {
+            assert(order.next(automatic: true, loop: .all) == expected)
+        }
+        assert(order.next(automatic: true, loop: .off) == nil)
+
         print("PASS PlaybackOrder: shuffle exhaustion, previews, history, repeat, manual controls, pruning, single-song")
     }
 }
