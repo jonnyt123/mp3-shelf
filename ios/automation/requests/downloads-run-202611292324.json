@@ -1,0 +1,18 @@
+{
+  "kind": "edit",
+  "lane": "downloads",
+  "parent": "9f421afddcf50dc75f0f590b16c0fad683e0c0a9",
+  "message": "Bound Spotify playlist import by total returned entries including unavailable recordings",
+  "edits": [
+    {
+      "path": "ios/MP3Shelf/Services/SpotifyService.swift",
+      "before": "            if wishes.count > 20000 { throw SpotifyError.api(\"The playlist contains too many tracks.\") }",
+      "after": "            if wishes.count + unavailableCount > 20000 { throw SpotifyError.api(\"The playlist contains too many tracks.\") }"
+    }
+  ],
+  "origin": {
+    "kind": "scheduled",
+    "slot": "202611292324",
+    "runId": "1110604e-d21c-8325-839e-9d1b4a400804"
+  }
+}
