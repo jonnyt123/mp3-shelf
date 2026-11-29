@@ -688,7 +688,7 @@ final class SpotifyService: NSObject, ObservableObject {
               supplied.user == nil, supplied.password == nil,
               supplied.fragment == nil,
               (supplied.scheme == nil && supplied.host == nil) ||
-                  (supplied.scheme?.lowercased() == "https"),
+                  (supplied.scheme?.lowercased() == "https" && supplied.host?.lowercased() == "api.spotify.com"),
               let resolved = URL(string: string, relativeTo: current)?.absoluteURL,
               let components = URLComponents(url: resolved, resolvingAgainstBaseURL: false),
               let previous = URLComponents(url: current, resolvingAgainstBaseURL: false),

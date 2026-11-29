@@ -198,7 +198,7 @@ __METHOD__
             _ = try PlaylistHarness.safeNext("https://api.spotify.com/v1/me%2Fplaylists?limit=50&offset=50", for: current, returnedItems: 0)
             preconditionFailure("Encoded slash changed the wire endpoint")
         } catch {}
-        for cursor in ["?limit=%2B50&offset=50", "?limit=50&offset=%2B50"] {
+        for cursor in ["?limit=%2B50&offset=50", "?limit=50&offset=%2B50", "https:?limit=50&offset=50", "https:/v1/me/playlists?limit=50&offset=50"] {
             do {
                 _ = try PlaylistHarness.safeNext(cursor, for: current, returnedItems: 0)
                 preconditionFailure("Signed pagination cursor accepted")
