@@ -7,6 +7,7 @@ const models = 'ios/MP3Shelf/Models/';
 const services = 'ios/MP3Shelf/Services/';
 const tests = 'ios/Tests/';
 const music = models + 'MusicModels.swift';
+const archive = services + 'PortableShelfArchive.swift';
 const suites = [
   [models + 'PlaybackOrder.swift', tests + 'PlaybackOrderTests.swift'],
   [services + 'LyricsParser.swift', tests + 'LyricsParserTests.swift'],
@@ -25,11 +26,13 @@ export function checkCandidate({files, temp, run, exists, log = console.log}) {
   const covered = new Set();
   for (const suite of suites) {
     if (!suite.some(path => files.includes(path))) continue;
+    // Standalone swiftc invocations must link the archive used by MusicModels.
+    const sources = suite.includes(music) ? [archive, ...suite] : suite;
     // A missing affected suite must not silently downgrade to syntax checks.
-    for (const path of suite) if (!exists(path)) throw new Error('Missing affected Swift suite input: ' + path);
+    for (const path of sources) if (!exists(path)) throw new Error('Missing affected Swift suite input: ' + path);
     const test = suite.at(-1);
     const binary = join(temp, 'mp3-' + test.split('/').pop().replace('.swift', ''));
-    run('swiftc', [...suite, '-o', binary]);
+    run('swiftc', [...sources, '-o', binary]);
     run(binary, []);
     suite.forEach(path => covered.add(path));
     log('EXECUTED_SWIFT_REGRESSION: ' + test);

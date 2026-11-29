@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {checkCandidate} from './check-delivery-candidate.mjs';
 const playlist = 'ios/MP3Shelf/Services/PlaylistCSV.swift';
 const music = 'ios/MP3Shelf/Models/MusicModels.swift';
+const archive = 'ios/MP3Shelf/Services/PortableShelfArchive.swift';
 const playlistTest = 'ios/Tests/PlaylistCSVTests.swift';
 const player = 'ios/MP3Shelf/Views/PlayerViews.swift';
 const spotify = 'ios/MP3Shelf/Services/SpotifyService.swift';
@@ -12,10 +13,10 @@ function fixture(files, overrides = {}) {
   checkCandidate(args);
   return {calls,logs};
 }
-test('playlist source or test change compiles and executes the actual three-file suite',()=>{
+test('playlist source or test change compiles and executes the suite with the real archive dependency',()=>{
   for (const changed of [playlist,playlistTest]) {
     const {calls,logs} = fixture([changed]);
-    assert.deepEqual(calls[2],['swiftc',music,playlist,playlistTest,'-o','/tmp/mp3-PlaylistCSVTests']);
+    assert.deepEqual(calls[2],['swiftc',archive,music,playlist,playlistTest,'-o','/tmp/mp3-PlaylistCSVTests']);
     assert.deepEqual(calls[3],['/tmp/mp3-PlaylistCSVTests']);
     assert(logs.includes('EXECUTED_SWIFT_REGRESSION: '+playlistTest));
   }
@@ -35,6 +36,13 @@ test('missing affected test is an error',()=>{
 test('shared model changes execute all dependent portable suites',()=>{
   const {logs}=fixture([music]);
   for(const name of ['PlaylistCSVTests','PlaybackInterruptionTests','SourceDiscoveryJobTests']) assert(logs.includes('EXECUTED_SWIFT_REGRESSION: ios/Tests/'+name+'.swift'));
+});
+test('all compiled MusicModels suites require the archive exactly once',()=>{
+  const {calls} = fixture([music]);
+  const compiles = calls.filter(call=>call[0]==='swiftc' && call.includes('-o'));
+  assert.equal(compiles.length,3);
+  for (const call of compiles) assert.equal(call.filter(path=>path===archive).length,1);
+  assert.throws(()=>fixture([playlist],{exists:path=>path!==archive}),/Missing affected Swift suite input/);
 });
 test('Apple-only view changes explicitly report syntax-only',()=>{
   const {calls,logs}=fixture([player]);
