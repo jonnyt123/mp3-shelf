@@ -2,13 +2,12 @@
 import argparse
 import json
 import os
-import shutil
 import tempfile
 import uuid
 from pathlib import Path
 
 from media_worker import MAX_BYTES, duration_agrees, probe
-from service import digest
+from service import MAX_JSON, digest
 
 
 def stage(source: Path, assets: Path, title: str, artist: str, album: str,
@@ -42,8 +41,11 @@ def stage(source: Path, assets: Path, title: str, artist: str, album: str,
         metadata = {"title": title, "artist": artist, "album": album,
                     "duration": duration, "sha256": digest(staged)}
         staged_manifest = Path(temporary) / "manifest.json"
-        with staged_manifest.open("w", encoding="utf-8") as handle:
-            json.dump(metadata, handle, ensure_ascii=True)
+        serialized = json.dumps(metadata, ensure_ascii=True).encode("utf-8")
+        if len(serialized) > MAX_JSON:
+            raise ValueError("manifest exceeds service limit")
+        with staged_manifest.open("wb") as handle:
+            handle.write(serialized)
             handle.flush()
             os.fsync(handle.fileno())
         # Only publish manifest after complete audio is in its final location.
