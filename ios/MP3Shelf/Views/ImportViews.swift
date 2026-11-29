@@ -1,5 +1,6 @@
 import SwiftUI
 import UniformTypeIdentifiers
+import Security
 
 struct DownloadView: View {
     @EnvironmentObject private var library: MusicLibrary
@@ -216,7 +217,7 @@ private final class WorkerRejectRedirects: NSObject, URLSessionTaskDelegate {
     }
 }
 
-private struct WorkerJobResponse: Decodable {
+struct WorkerJobResponse: Decodable {
     struct Recording: Decodable {
         let title: String
         let artist: String
@@ -236,6 +237,194 @@ private struct WorkerJobResponse: Decodable {
     }
 }
 
+/// Store origin and bearer token together so a changed origin cannot inherit a secret.
+struct PrivateWorkerConfiguration: Codable, Equatable {
+    let origin: String
+    let token: String
+    let output: String
+    let automatic: Bool
+
+    private static var query: [String: Any] {
+        [kSecClass as String: kSecClassGenericPassword,
+         kSecAttrService as String: "com.jonnyt.mp3shelf.private-worker",
+         kSecAttrAccount as String: "configuration"]
+    }
+
+    static func load() -> Self? {
+        var query = Self.query
+        query[kSecReturnData as String] = true
+        query[kSecMatchLimit as String] = kSecMatchLimitOne
+        var result: CFTypeRef?
+        guard SecItemCopyMatching(query as CFDictionary, &result) == errSecSuccess,
+              let data = result as? Data,
+              let value = try? JSONDecoder().decode(Self.self, from: data),
+              (try? value.request("/v1/jobs")) != nil else { return nil }
+        return value
+    }
+
+    func save() throws {
+        _ = try request("/v1/jobs")
+        guard ["original", "mp3"].contains(output) else { throw URLError(.badURL) }
+        let data = try JSONEncoder().encode(self)
+        let status = SecItemUpdate(Self.query as CFDictionary,
+                                   [kSecValueData as String: data] as CFDictionary)
+        if status == errSecItemNotFound {
+            var attributes = Self.query
+            attributes[kSecValueData as String] = data
+            attributes[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
+            guard SecItemAdd(attributes as CFDictionary, nil) == errSecSuccess else {
+                throw URLError(.cannotWriteToFile)
+            }
+        } else if status != errSecSuccess { throw URLError(.cannotWriteToFile) }
+    }
+
+    static func forget() throws {
+        let status = SecItemDelete(query as CFDictionary)
+        guard status == errSecSuccess || status == errSecItemNotFound else {
+            throw URLError(.cannotWriteToFile)
+        }
+        UserDefaults.standard.removeObject(forKey: "privateWorker.lastJob")
+    }
+
+    func request(_ path: String, method: String = "GET", body: Data? = nil,
+                 allowsCellular: Bool = true) throws -> URLRequest {
+        guard var components = URLComponents(string: origin.trimmingCharacters(in: .whitespacesAndNewlines)),
+              components.scheme?.lowercased() == "https",
+              let host = components.host, !host.isEmpty,
+              components.user == nil, components.password == nil,
+              components.query == nil, components.fragment == nil,
+              ["", "/"].contains(components.path),
+              token.count >= 32, token.utf8.allSatisfy({ $0 > 32 && $0 < 127 }) else {
+            throw URLError(.badURL)
+        }
+        components.path = path
+        guard let url = components.url else { throw URLError(.badURL) }
+        var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 30)
+        request.httpMethod = method
+        request.allowsCellularAccess = allowsCellular
+        request.allowsExpensiveNetworkAccess = allowsCellular
+        request.allowsConstrainedNetworkAccess = allowsCellular
+        request.setValue("Bearer " + token, forHTTPHeaderField: "Authorization")
+        request.httpBody = body
+        if body != nil { request.setValue("application/json", forHTTPHeaderField: "Content-Type") }
+        return request
+    }
+
+    func remember(_ id: UUID) {
+        guard Self.load() == self else { return }
+        UserDefaults.standard.set(id.uuidString.lowercased(), forKey: "privateWorker.lastJob")
+    }
+}
+
+enum PrivateWorkerLookupError: LocalizedError, SourceLookupRetryableError {
+    case pending, capacity
+    var shouldRetrySourceLookup: Bool { true }
+    var errorDescription: String? {
+        switch self {
+        case .pending: return "The private worker is still processing the approved recording."
+        case .capacity: return "The private worker is busy; retrying when capacity permits."
+        }
+    }
+}
+
+enum PrivateWorkerClient {
+    struct MatchRequest: Encodable {
+        struct Recording: Encodable {
+            let title: String
+            let artist: String
+            let album: String
+            let duration: Double
+        }
+        let recording: Recording
+        let output: String
+    }
+
+    static func session() -> URLSession {
+        let config = URLSessionConfiguration.ephemeral
+        config.httpShouldSetCookies = false
+        return URLSession(configuration: config, delegate: WorkerRejectRedirects(), delegateQueue: nil)
+    }
+
+    static func response(_ request: URLRequest, in session: URLSession,
+                         matching: Bool = false) async throws -> WorkerJobResponse? {
+        let (bytes, response) = try await session.bytes(for: request)
+        defer { bytes.task.cancel() }
+        guard let http = response as? HTTPURLResponse, http.url == request.url else {
+            throw URLError(.badServerResponse)
+        }
+        if matching && [404, 409].contains(http.statusCode) { return nil }
+        if [429, 503].contains(http.statusCode) { throw PrivateWorkerLookupError.capacity }
+        guard [200, 202].contains(http.statusCode) else { throw URLError(.badServerResponse) }
+        var data = Data()
+        for try await byte in bytes {
+            try Task.checkCancellation()
+            guard data.count < 8192 else { throw URLError(.dataLengthExceedsMaximum) }
+            data.append(byte)
+        }
+        return try JSONDecoder().decode(WorkerJobResponse.self, from: data)
+    }
+
+    static func matches(_ job: WorkerJobResponse, wish: PlaylistWish) -> Bool {
+        func key(_ value: String) -> String {
+            value.precomposedStringWithCompatibilityMapping
+                .folding(options: [.caseInsensitive], locale: Locale(identifier: "en_US_POSIX"))
+                .split(whereSeparator: { $0.isWhitespace }).joined(separator: " ")
+        }
+        guard let duration = wish.durationSeconds,
+              RecordingDurationPolicy.agrees(measured: job.recording.duration, expected: duration) else { return false }
+        return key(job.recording.title) == key(wish.title) &&
+            key(job.recording.artist) == key(wish.artist) &&
+            (wish.album.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ||
+             key(job.recording.album) == key(wish.album))
+    }
+
+    static func match(_ wish: PlaylistWish, configuration: PrivateWorkerConfiguration,
+                      allowsCellular: Bool, in session: URLSession) async throws -> WorkerJobResponse? {
+        guard let duration = wish.durationSeconds, duration.isFinite, duration > 0, duration <= 3600 else { return nil }
+        let recording = MatchRequest.Recording(title: wish.title, artist: wish.artist,
+                                               album: wish.album, duration: duration)
+        func lookup(_ output: String) async throws -> WorkerJobResponse? {
+            let request = try configuration.request("/v1/match", method: "POST",
+                body: JSONEncoder().encode(MatchRequest(recording: recording, output: output)),
+                allowsCellular: allowsCellular)
+            guard let job = try await response(request, in: session, matching: true) else { return nil }
+            guard matches(job, wish: wish), job.output == output else { throw URLError(.cannotDecodeContentData) }
+            return job
+        }
+        guard var job = try await lookup(configuration.output) else { return nil }
+        // Do not publish an Opus artifact to an unverified native player.
+        if job.state == "ready", job.fileExtension == ".opus" {
+            guard let compatible = try await lookup("mp3") else { return nil }
+            job = compatible
+        }
+        if ["queued", "running"].contains(job.state) { throw PrivateWorkerLookupError.pending }
+        guard job.state == "ready", [".mp3", ".m4a"].contains(job.fileExtension ?? "") else { return nil }
+        return job
+    }
+
+    static func download(_ job: WorkerJobResponse, configuration: PrivateWorkerConfiguration,
+                         allowsCellular: Bool, in session: URLSession) async throws -> URL {
+        guard job.state == "ready", let ext = job.fileExtension,
+              [".mp3", ".m4a"].contains(ext) else { throw URLError(.cannotDecodeContentData) }
+        let request = try configuration.request("/v1/jobs/" + job.id.uuidString.lowercased() + "/audio",
+                                                allowsCellular: allowsCellular)
+        let (file, response) = try await session.download(for: request)
+        do {
+            try Task.checkCancellation()
+            guard let http = response as? HTTPURLResponse, http.statusCode == 200,
+                  http.url == request.url, http.value(forHTTPHeaderField: "Content-Range") == nil,
+                  http.mimeType == (ext == ".mp3" ? "audio/mpeg" : "audio/mp4"),
+                  let bytes = try file.resourceValues(forKeys: [.fileSizeKey]).fileSize,
+                  bytes > 0, bytes <= 100 * 1024 * 1024,
+                  http.expectedContentLength == Int64(bytes) else { throw URLError(.badServerResponse) }
+            return file
+        } catch {
+            try? FileManager.default.removeItem(at: file)
+            throw error
+        }
+    }
+}
+
 @MainActor
 private struct PrivateMediaWorkerView: View {
     @EnvironmentObject private var library: MusicLibrary
@@ -244,6 +433,7 @@ private struct PrivateMediaWorkerView: View {
     @State private var assetID = ""
     @State private var jobID = ""
     @State private var output = "original"
+    @State private var automatic = false
     @State private var job: WorkerJobResponse?
     @State private var notice = ""
     @State private var busy = false
@@ -257,7 +447,28 @@ private struct PrivateMediaWorkerView: View {
                     .keyboardType(.URL)
                 SecureField("Worker access token", text: $token)
                     .textInputAutocapitalization(.never).autocorrectionDisabled()
-                Text("Use your own trusted HTTPS worker. The token is kept only in this screen, never in a download link.")
+                Toggle("Use for automatic playlist matching", isOn: $automatic)
+                Button("Save private server configuration") {
+                    do {
+                        let previous = PrivateWorkerConfiguration.load()
+                        try configuration.save()
+                        if previous?.origin != configuration.origin || previous?.token != configuration.token {
+                            UserDefaults.standard.removeObject(forKey: "privateWorker.lastJob")
+                            jobID = ""
+                            job = nil
+                        }
+                        notice = "Saved on this device."
+                        library.resumePendingDiscovery()
+                    } catch { notice = "Could not save a valid HTTPS configuration to Keychain." }
+                }
+                Button("Forget private server", role: .destructive) {
+                    do {
+                        try PrivateWorkerConfiguration.forget()
+                        origin = ""; token = ""; automatic = false; jobID = ""; job = nil
+                        notice = "Private server configuration removed."
+                    } catch { notice = "Could not remove the configuration." }
+                }
+                Text("Save to device-only Keychain. Automatic matching sends song metadata to your private server; no bearer token is placed in a URL.")
                     .font(.caption)
             }
             Section("Process approved audio") {
@@ -290,7 +501,7 @@ private struct PrivateMediaWorkerView: View {
                         }
                     }
                 }
-                Text("Keep the job UUID to reconnect after closing the app. Processing continues on the private server.")
+                Text("The last job UUID is restored for a saved server. Processing continues on the private server; refresh or reopen to reconnect.")
                     .font(.caption)
             }
             if busy { ProgressView("Contacting worker…") }
@@ -299,6 +510,13 @@ private struct PrivateMediaWorkerView: View {
         .navigationTitle("Media worker")
         .navigationBarTitleDisplayMode(.inline)
         .disabled(busy || library.isImporting)
+        .onAppear {
+            if let saved = PrivateWorkerConfiguration.load() {
+                origin = saved.origin; token = saved.token; output = saved.output; automatic = saved.automatic
+                jobID = UserDefaults.standard.string(forKey: "privateWorker.lastJob") ?? ""
+                if !jobID.isEmpty { perform(.refresh) }
+            }
+        }
         .onDisappear {
             workerTask?.cancel()
             token = ""
@@ -312,24 +530,8 @@ private struct PrivateMediaWorkerView: View {
 
     private enum Operation: Equatable { case submit, refresh, save }
 
-    private func request(_ path: String, method: String = "GET", body: Data? = nil) throws -> URLRequest {
-        guard var components = URLComponents(string: origin.trimmingCharacters(in: .whitespacesAndNewlines)),
-              components.scheme?.lowercased() == "https",
-              let host = components.host, !host.isEmpty,
-              components.user == nil, components.password == nil,
-              components.query == nil, components.fragment == nil,
-              ["", "/"].contains(components.path),
-              token.count >= 32, token.utf8.allSatisfy({ $0 > 32 && $0 < 127 }) else {
-            throw URLError(.badURL)
-        }
-        components.path = path
-        guard let url = components.url else { throw URLError(.badURL) }
-        var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 30)
-        request.httpMethod = method
-        request.setValue("Bearer " + token, forHTTPHeaderField: "Authorization")
-        request.httpBody = body
-        if body != nil { request.setValue("application/json", forHTTPHeaderField: "Content-Type") }
-        return request
+    private var configuration: PrivateWorkerConfiguration {
+        .init(origin: origin, token: token, output: output, automatic: automatic)
     }
 
     private func perform(_ operation: Operation) {
@@ -338,31 +540,42 @@ private struct PrivateMediaWorkerView: View {
         notice = ""
         workerTask = Task {
             defer { busy = false; workerTask = nil }
-            let session = URLSession(configuration: .ephemeral, delegate: WorkerRejectRedirects(), delegateQueue: nil)
+            let configuration = self.configuration
+            let session = PrivateWorkerClient.session()
             defer { session.invalidateAndCancel() }
             do {
                 var request: URLRequest
                 switch operation {
                 case .submit:
                     guard let asset = UUID(uuidString: assetID) else { throw URLError(.badURL) }
-                    request = try self.request("/v1/jobs", method: "POST", body: JSONEncoder().encode(
+                    request = try configuration.request("/v1/jobs", method: "POST", body: JSONEncoder().encode(
                         ["asset_id": asset.uuidString.lowercased(), "output": output]))
                 case .refresh, .save:
                     guard let id = UUID(uuidString: jobID) else { throw URLError(.badURL) }
-                    request = try self.request("/v1/jobs/" + id.uuidString.lowercased())
+                    request = try configuration.request("/v1/jobs/" + id.uuidString.lowercased())
                 }
-                let (data, response) = try await session.data(for: request)
-                try Task.checkCancellation()
-                guard let http = response as? HTTPURLResponse,
-                      [200, 202].contains(http.statusCode), http.url == request.url,
-                      data.count <= 8192 else { throw URLError(.badServerResponse) }
-                let current = try JSONDecoder().decode(WorkerJobResponse.self, from: data)
+                guard var current = try await PrivateWorkerClient.response(request, in: session) else {
+                    throw URLError(.badServerResponse)
+                }
                 if operation != .submit && current.id != UUID(uuidString: jobID) {
                     throw URLError(.badServerResponse)
                 }
                 job = current
                 jobID = current.id.uuidString.lowercased()
-                guard operation == .save else { return }
+                configuration.remember(current.id)
+                if operation != .save {
+                    // Bound visible polling to one minute; the durable server job
+                    // remains available even after this screen closes.
+                    for _ in 0..<30 where ["queued", "running"].contains(current.state) {
+                        try await Task.sleep(nanoseconds: 2_000_000_000)
+                        let poll = try configuration.request("/v1/jobs/" + current.id.uuidString.lowercased())
+                        guard let updated = try await PrivateWorkerClient.response(poll, in: session),
+                              updated.id == current.id else { throw URLError(.badServerResponse) }
+                        current = updated
+                        job = current
+                    }
+                    return
+                }
                 guard current.state == "ready", let ext = current.fileExtension,
                       [".m4a", ".mp3"].contains(ext), current.recording.duration.isFinite,
                       current.recording.duration > 0, current.recording.duration <= 3600,
@@ -370,18 +583,9 @@ private struct PrivateMediaWorkerView: View {
                       !current.recording.artist.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
                     throw URLError(.cannotDecodeContentData)
                 }
-                request = try self.request("/v1/jobs/" + jobID + "/audio")
-                let (file, audioResponse) = try await session.download(for: request)
+                let file = try await PrivateWorkerClient.download(current, configuration: configuration,
+                                                                 allowsCellular: true, in: session)
                 defer { try? FileManager.default.removeItem(at: file) }
-                guard let audioHTTP = audioResponse as? HTTPURLResponse, audioHTTP.statusCode == 200,
-                      audioHTTP.url == request.url,
-                      audioHTTP.value(forHTTPHeaderField: "Content-Range") == nil,
-                      audioHTTP.mimeType == (ext == ".mp3" ? "audio/mpeg" : "audio/mp4"),
-                      let bytes = try file.resourceValues(forKeys: [.fileSizeKey]).fileSize,
-                      bytes > 0, bytes <= 100 * 1024 * 1024,
-                      audioHTTP.expectedContentLength == Int64(bytes) else {
-                    throw URLError(.badServerResponse)
-                }
                 try Task.checkCancellation()
                 let wish = PlaylistWish(title: current.recording.title, artist: current.recording.artist,
                     album: current.recording.album, spotifyURL: nil, durationSeconds: current.recording.duration)

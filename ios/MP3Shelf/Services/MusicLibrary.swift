@@ -1458,6 +1458,47 @@ final class MusicLibrary: ObservableObject {
                     var ownedSources: [AudioCatalogMatch] = []
                     var ownedDetails: [String] = []
                     var recordingFailure: Error?
+                    // The private worker is opt-in. Its deterministic server jobs
+                    // survive restarts, so retries need no stored bearer-bearing URL.
+                    // Do not start a foreground artifact transfer in a bounded BG pass.
+                    var workerImported = false
+                    if !backgroundWiFiOnly, let config = PrivateWorkerConfiguration.load(), config.automatic {
+                        let session = PrivateWorkerClient.session()
+                        defer { session.invalidateAndCancel() }
+                        do {
+                            if let ready = try await PrivateWorkerClient.match(wish, configuration: config,
+                                                                              allowsCellular: allowsCellular, in: session) {
+                                guard job.isCurrent(in: discoveryJobs, at: index),
+                                      hasCurrentSourceRequest(wish, for: playlistID),
+                                      networkAllowsDiscovery(for: playlistID),
+                                      PrivateWorkerConfiguration.load() == config else { break }
+                                let file = try await PrivateWorkerClient.download(ready, configuration: config,
+                                                                                  allowsCellular: allowsCellular, in: session)
+                                defer { try? manager.removeItem(at: file) }
+                                try Task.checkCancellation()
+                                guard job.isCurrent(in: discoveryJobs, at: index),
+                                      hasCurrentSourceRequest(wish, for: playlistID),
+                                      networkAllowsDiscovery(for: playlistID),
+                                      PrivateWorkerConfiguration.load() == config else { break }
+                                guard let ext = ready.fileExtension else { throw URLError(.cannotDecodeContentData) }
+                                _ = try importWorkerArtifact(from: file, extensionName: String(ext.dropFirst()), matching: wish)
+                                // Publication has no await gap. Count the local result
+                                // as present rather than a background transfer ticket.
+                                workerImported = true
+                                ownedDetails.append("Private worker: approved recording saved offline")
+                            }
+                        } catch is CancellationError { throw CancellationError() }
+                        catch {
+                            try Task.checkCancellation()
+                            ownedDetails.append("Private worker: \(error.localizedDescription)")
+                            if SourceLookupRetryPolicy.isTemporary(error) { recordingFailure = error }
+                        }
+                        guard job.isCurrent(in: discoveryJobs, at: index) else { break }
+                    }
+                    if workerImported {
+                        job.saveLookupDetails(ownedDetails, for: wish.id)
+                        job.record(.alreadyPresent)
+                    } else {
                     if RecordingMatcher.isEnabled {
                         do {
                             let found: [RecordingCandidate]
@@ -1613,6 +1654,7 @@ final class MusicLibrary: ObservableObject {
                     } else {
                         job.record(.unavailable)
                         job.catalogWarnings = Array(Set((job.catalogWarnings ?? []) + report.warnings)).sorted()
+                    }
                     }
                 } catch let error as NSError where error.domain == BackgroundTicketManifestPolicy.writeFailureDomain {
                     // Storage needs attention. Preserve this wish and the
