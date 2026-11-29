@@ -1,0 +1,7 @@
+{
+  "kind": "compose",
+  "lane": "integration",
+  "sourceLane": "playback",
+  "source": "182e71f7ec66c0067d4c4b5c81061ec0ed307695",
+  "message": "Compose distinct sequential Repeat All previews and regression"
+}
