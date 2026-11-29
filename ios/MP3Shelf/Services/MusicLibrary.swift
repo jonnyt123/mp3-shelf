@@ -1379,7 +1379,8 @@ final class MusicLibrary: ObservableObject {
     }
 
     func importStagedAudio(from fileURL: URL, matching wish: PlaylistWish,
-                           attribution: AudioSourceAttribution, conversionProgress: Progress = Progress()) async throws -> Bool {
+                           attribution: AudioSourceAttribution, conversionProgress: Progress = Progress(),
+                           preserveOriginalWorkerAudio: Bool = false) async throws -> Bool {
         let bytes = (try? fileURL.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0
         guard bytes > 0 && bytes <= 100 * 1024 * 1024 else {
             throw MusicLibraryError.downloadFailed
@@ -1388,7 +1389,13 @@ final class MusicLibrary: ObservableObject {
         let temporary = manager.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".mp3")
         defer { try? manager.removeItem(at: temporary) }
         var importURL = fileURL
-        if try !DownloadedAudioFormat.isMP3(fileURL) {
+        if preserveOriginalWorkerAudio {
+            let ext = fileURL.pathExtension.lowercased()
+            guard (ext == "m4a" && (try DownloadedAudioFormat.isAAC(fileURL))) ||
+                    (ext == "mp3" && (try DownloadedAudioFormat.isMP3(fileURL))) else {
+                throw MusicLibraryError.unsupportedFormat
+            }
+        } else if try !DownloadedAudioFormat.isMP3(fileURL) {
             try await withTaskCancellationHandler(operation: {
                 try await Task.detached(priority: .utility) {
                     try ShelfPCMConversion.encode(fileURL, to: temporary, expectedDuration: wish.durationSeconds, progress: conversionProgress)
@@ -1401,7 +1408,7 @@ final class MusicLibrary: ObservableObject {
         }
         try Task.checkCancellation()
         guard !conversionProgress.isCancelled else { throw CancellationError() }
-        let original = "\(wish.artist) - \(wish.title).mp3"
+        let original = "\(wish.artist) - \(wish.title).\(importURL.pathExtension.lowercased())"
         let imported = try addLocalAudio(sourceURL: importURL,
                                                originalName: original,
                                                expectedDuration: wish.durationSeconds,
@@ -1458,46 +1465,52 @@ final class MusicLibrary: ObservableObject {
                     var ownedSources: [AudioCatalogMatch] = []
                     var ownedDetails: [String] = []
                     var recordingFailure: Error?
-                    // The private worker is opt-in. Its deterministic server jobs
-                    // survive restarts, so retries need no stored bearer-bearing URL.
-                    // Do not start a foreground artifact transfer in a bounded BG pass.
-                    var workerImported = false
-                    if !backgroundWiFiOnly, let config = PrivateWorkerConfiguration.load(), config.automatic {
+                    // Ready private-worker artifacts are queued using the same
+                    // durable URLSession daemon, including bounded BG passes.
+                    var workerOutcome: SourceDiscoveryJob.Result?
+                    if let config = PrivateWorkerConfiguration.load(), config.automatic,
+                       config.credentialID != nil {
                         let session = PrivateWorkerClient.session()
                         defer { session.invalidateAndCancel() }
                         do {
                             if let ready = try await PrivateWorkerClient.match(wish, configuration: config,
                                                                               allowsCellular: allowsCellular, in: session) {
-                                guard job.isCurrent(in: discoveryJobs, at: index),
-                                      hasCurrentSourceRequest(wish, for: playlistID),
-                                      networkAllowsDiscovery(for: playlistID),
-                                      PrivateWorkerConfiguration.load() == config else { break }
-                                let file = try await PrivateWorkerClient.download(ready, configuration: config,
-                                                                                  allowsCellular: allowsCellular, in: session)
-                                defer { try? manager.removeItem(at: file) }
                                 try Task.checkCancellation()
                                 guard job.isCurrent(in: discoveryJobs, at: index),
                                       hasCurrentSourceRequest(wish, for: playlistID),
                                       networkAllowsDiscovery(for: playlistID),
+                                      (!backgroundWiFiOnly || isOnWiFi),
                                       PrivateWorkerConfiguration.load() == config else { break }
-                                guard let ext = ready.fileExtension else { throw URLError(.cannotDecodeContentData) }
-                                _ = try importWorkerArtifact(from: file, extensionName: String(ext.dropFirst()), matching: wish)
-                                // Publication has no await gap. Count the local result
-                                // as present rather than a background transfer ticket.
-                                workerImported = true
-                                ownedDetails.append("Private worker: approved recording saved offline")
+                                let downloader = BackgroundAudioDownloader.shared
+                                if hasOfflineRecording(matching: wish) {
+                                    workerOutcome = .alreadyPresent
+                                } else if downloader.isQueued(wish, for: playlistID) {
+                                    workerOutcome = .queued
+                                } else {
+                                    guard BackgroundDownloadBackpressure.mayEnqueue(
+                                        outstandingTransfers: downloader.pendingCount()) else { break }
+                                    if try downloader.enqueuePrivateWorker(ready, configuration: config,
+                                                                           requested: wish, playlistID: playlistID) {
+                                        workerOutcome = .queued
+                                    }
+                                }
+                                if workerOutcome != nil {
+                                    ownedDetails.append("Private worker: approved recording admitted to offline queue")
+                                }
                             }
                         } catch is CancellationError { throw CancellationError() }
-                        catch {
+                        catch let error as NSError where error.domain == BackgroundTicketManifestPolicy.writeFailureDomain {
+                            throw error
+                        } catch {
                             try Task.checkCancellation()
                             ownedDetails.append("Private worker: \(error.localizedDescription)")
                             if SourceLookupRetryPolicy.isTemporary(error) { recordingFailure = error }
                         }
                         guard job.isCurrent(in: discoveryJobs, at: index) else { break }
                     }
-                    if workerImported {
+                    if let workerOutcome {
                         job.saveLookupDetails(ownedDetails, for: wish.id)
-                        job.record(.alreadyPresent)
+                        job.record(workerOutcome)
                     } else {
                     if RecordingMatcher.isEnabled {
                         do {

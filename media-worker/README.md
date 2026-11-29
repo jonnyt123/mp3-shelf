@@ -82,9 +82,12 @@ device-only Keychain. The last manual job ID is restored for the saved
 server. Visible polling is bounded; reopen or refresh to reconnect.
 Original Opus remains unsupported by native import. Automatic playlist
 matching is opt-in and uses the approved inventory before existing
-providers. The worker import path remains foreground-only; existing
-background transfers are unchanged. Native compilation/device testing
-and reverse-proxy verification remain required.
+providers. Ready automatic worker artifacts use the existing durable
+background transfer queue; the manifest contains only an opaque credential
+generation ID, not the bearer token. Retry requests require the saved
+configuration and reject redirects. Manual job imports remain foreground-only.
+MP3 and original AAC are admitted by codec, identity and duration. Native
+compilation/device testing and reverse-proxy verification remain required.
 
 The authenticated POST /v1/match endpoint accepts
 {"recording":{"title":"...","artist":"...","album":"...","duration":212},"output":"mp3"}.

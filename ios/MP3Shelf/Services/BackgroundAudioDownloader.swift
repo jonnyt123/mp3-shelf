@@ -31,6 +31,21 @@ struct BackgroundAudioTicket: Codable, Identifiable {
     var alternativeSources: [AudioCatalogMatch]? = nil
     // False for local storage failures, which another source cannot fix.
     var mayTryAnotherSource: Bool? = nil
+    // Optional for legacy manifests. Only an explicitly approved worker job
+    // receives credentials, fetched from Keychain when a task is constructed.
+    var privateWorkerJobID: UUID? = nil
+    var privateWorkerCredentialID: UUID? = nil
+    var privateWorkerExtension: String? = nil
+
+    var isPrivateWorker: Bool {
+        privateWorkerJobID != nil || privateWorkerCredentialID != nil || privateWorkerExtension != nil
+    }
+
+    mutating func copyPrivateWorkerBinding(from ticket: Self) {
+        privateWorkerJobID = ticket.privateWorkerJobID
+        privateWorkerCredentialID = ticket.privateWorkerCredentialID
+        privateWorkerExtension = ticket.privateWorkerExtension
+    }
 }
 
 /// URLSession's background transfer daemon survives ordinary app suspension
@@ -103,8 +118,21 @@ final class BackgroundAudioDownloader: NSObject, ObservableObject, URLSessionDow
         return URLSession(configuration: configuration, delegate: self, delegateQueue: .main)
     }()
 
-    private func downloadRequest(for url: URL, playlistID: UUID) -> URLRequest {
-        var request = URLRequest(url: url)
+    private func downloadRequest(for ticket: BackgroundAudioTicket) throws -> URLRequest {
+        var request = URLRequest(url: ticket.downloadURL)
+        let playlistID = ticket.playlistID
+        if ticket.isPrivateWorker {
+            guard let config = PrivateWorkerConfiguration.load(),
+                  let binding = ticket.privateWorkerCredentialID,
+                  config.credentialID == binding,
+                  let jobID = ticket.privateWorkerJobID,
+                  [".mp3", ".m4a"].contains(ticket.privateWorkerExtension ?? "") else {
+                throw URLError(.userAuthenticationRequired)
+            }
+            request = try config.request("/v1/jobs/" + jobID.uuidString.lowercased() + "/audio",
+                                         allowsCellular: cellularAllowed(for: playlistID))
+            guard request.url == ticket.downloadURL else { throw URLError(.badURL) }
+        }
         // Background session is configured to support manual cellular opt-in,
         // but EVERY task defaults to Wi-Fi-only at the request level.
         let cellular = cellularAllowed(for: playlistID)
@@ -150,6 +178,7 @@ final class BackgroundAudioDownloader: NSObject, ObservableObject, URLSessionDow
                     replacement.connectivityRetryCount = oldTicket.connectivityRetryCount
                     replacement.nextRetryAt = oldTicket.nextRetryAt
                     replacement.alternativeSources = oldTicket.alternativeSources
+                    replacement.copyPrivateWorkerBinding(from: oldTicket)
                     do {
                         try self.startTransfer(replacement, replacing: (oldID, "Replaced with a cellular-authorized transfer"))
                         task.cancel()
@@ -246,6 +275,38 @@ final class BackgroundAudioDownloader: NSObject, ObservableObject, URLSessionDow
         return true
     }
 
+    func enqueuePrivateWorker(_ job: WorkerJobResponse, configuration: PrivateWorkerConfiguration,
+                              requested wish: PlaylistWish, playlistID: UUID) throws -> Bool {
+        reconcileAlreadyStoredDownloads()
+        guard let binding = configuration.credentialID, PrivateWorkerConfiguration.load() == configuration,
+              job.state == "ready", let ext = job.fileExtension, [".mp3", ".m4a"].contains(ext),
+              PrivateWorkerClient.matches(job, wish: wish),
+              library?.hasOfflineRecording(matching: wish) != true,
+              !isQueued(wish, for: playlistID),
+              BackgroundDownloadBackpressure.mayEnqueue(outstandingTransfers: pendingCount()) else { return false }
+        let path = "/v1/jobs/" + job.id.uuidString.lowercased()
+        guard let url = try configuration.request(path + "/audio").url,
+              let page = try configuration.request(path).url,
+              Self.allowedDownloadURL(url),
+              !failedSourceTickets(for: wish, playlistID: playlistID).contains(where: { $0.downloadURL == url }) else {
+            return false
+        }
+        var ticket = BackgroundAudioTicket(id: UUID(), playlistID: playlistID,
+            requested: wish, downloadURL: url, sourcePage: page, licensePage: nil,
+            provider: "Private media worker")
+        ticket.privateWorkerJobID = job.id
+        ticket.privateWorkerCredentialID = binding
+        ticket.privateWorkerExtension = ext
+        ticket.startedAt = .now
+        try startTransfer(ticket)
+        return true
+    }
+
+    func cancelPrivateWorkerTransfers() {
+        let ids = tickets.values.filter { $0.isPrivateWorker && $0.status == .queued }.map(\.id)
+        for id in ids { cancelTransfer(id, reason: "Private worker credentials changed") }
+    }
+
     func ticketsForPlaylist(_ playlistID: UUID? = nil) -> [BackgroundAudioTicket] {
         tickets.values.filter {
             (playlistID == nil || $0.playlistID == playlistID) &&
@@ -288,6 +349,7 @@ final class BackgroundAudioDownloader: NSObject, ObservableObject, URLSessionDow
                 MusicMatching.sameRequestedRecording(resolving.requested, ticket.requested)
         }) else { return false }
         if library.hasOfflineRecording(matching: ticket.requested) { return true }
+        if ticket.isPrivateWorker, (try? downloadRequest(for: ticket)) == nil { return false }
         return Self.allowedDownloadURL(ticket.downloadURL) &&
             !isQueued(ticket.requested, for: ticket.playlistID) &&
             BackgroundDownloadBackpressure.mayEnqueue(outstandingTransfers: pendingCount())
@@ -344,6 +406,7 @@ final class BackgroundAudioDownloader: NSObject, ObservableObject, URLSessionDow
             licensePage: previous.licensePage, provider: previous.provider)
         ticket.startedAt = .now
         ticket.alternativeSources = previous.alternativeSources
+        ticket.copyPrivateWorkerBinding(from: previous)
         do {
             try startTransfer(ticket, replacing: (id, "Replaced by manual retry"))
         } catch {
@@ -513,6 +576,8 @@ final class BackgroundAudioDownloader: NSObject, ObservableObject, URLSessionDow
 
     private func startTransfer(_ ticket: BackgroundAudioTicket,
                                replacing previous: (id: UUID, reason: String)? = nil) throws {
+        // Validate credentials before committing a replacement ticket.
+        let request = try downloadRequest(for: ticket)
         var updated = tickets
         if let previous, var retired = updated[previous.id] {
             retired.status = .cancelled
@@ -525,8 +590,7 @@ final class BackgroundAudioDownloader: NSObject, ObservableObject, URLSessionDow
         try BackgroundTicketManifestPolicy.write(Array(updated.values), to: manifestURL)
         tickets = updated
 
-        let task = session.downloadTask(
-            with: downloadRequest(for: ticket.downloadURL, playlistID: ticket.playlistID))
+        let task = session.downloadTask(with: request)
         task.taskDescription = ticket.id.uuidString
         task.earliestBeginDate = ticket.nextRetryAt
         task.resume()
@@ -668,6 +732,7 @@ final class BackgroundAudioDownloader: NSObject, ObservableObject, URLSessionDow
             nextConnectionAttempt : previous.connectivityRetryCount
         replacement.nextRetryAt = retryAt
         replacement.alternativeSources = previous.alternativeSources
+        replacement.copyPrivateWorkerBinding(from: previous)
         replacement.failureReason = reason
         do {
             try startTransfer(replacement, replacing: (id, "Replaced by automatic retry"))
@@ -866,8 +931,16 @@ final class BackgroundAudioDownloader: NSObject, ObservableObject, URLSessionDow
                     pageURL: ticket.sourcePage.absoluteString,
                     licenseURL: ticket.licensePage?.absoluteString ?? "",
                     providerName: ticket.provider)
+                if ticket.isPrivateWorker {
+                    guard ticket.privateWorkerCredentialID != nil,
+                          PrivateWorkerConfiguration.load()?.credentialID == ticket.privateWorkerCredentialID,
+                          ticket.privateWorkerExtension == "." + detected.fileExtension else {
+                        throw URLError(.cannotDecodeContentData)
+                    }
+                }
                 let imported = try await library.importStagedAudio(
-                    from: decodingURL, matching: ticket.requested, attribution: attribution, conversionProgress: conversion)
+                    from: decodingURL, matching: ticket.requested, attribution: attribution,
+                    conversionProgress: conversion, preserveOriginalWorkerAudio: ticket.isPrivateWorker)
                 if imported {
                     if var current = tickets[ticket.id], current.status == .queued {
                         #if DEBUG
@@ -1042,6 +1115,7 @@ final class BackgroundAudioDownloader: NSObject, ObservableObject, URLSessionDow
             replacement.connectivityRetryCount = current.connectivityRetryCount
             replacement.nextRetryAt = current.nextRetryAt
             replacement.alternativeSources = current.alternativeSources
+            replacement.copyPrivateWorkerBinding(from: current)
             // Explicit cellular approval is session-only; after relaunch,
             // replacement requests safely return to the Wi-Fi default.
             do {
@@ -1103,7 +1177,10 @@ final class BackgroundAudioDownloader: NSObject, ObservableObject, URLSessionDow
 
     nonisolated static func safeRedirectRequest(_ redirected: URLRequest,
                                                  original: URLRequest?) -> URLRequest? {
-        guard let destination = redirected.url, allowedDownloadURL(destination) else { return nil }
+        guard let destination = redirected.url, allowedDownloadURL(destination),
+              original?.value(forHTTPHeaderField: "Authorization") == nil,
+              redirected.value(forHTTPHeaderField: "Authorization") == nil,
+              original?.url?.path.hasPrefix("/v1/jobs/") != true else { return nil }
         var safe = redirected
         // Redirect requests cannot grant cellular permission to a Wi-Fi-only
         // task. Missing restored original metadata is treated conservatively.

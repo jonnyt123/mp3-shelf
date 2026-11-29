@@ -243,6 +243,9 @@ struct PrivateWorkerConfiguration: Codable, Equatable {
     let token: String
     let output: String
     let automatic: Bool
+    // An opaque identifier binds persisted transfer tickets to the saved
+    // credential generation, without persisting a token or its hash.
+    var credentialID: UUID? = nil
 
     private static var query: [String: Any] {
         [kSecClass as String: kSecClassGenericPassword,
@@ -265,7 +268,11 @@ struct PrivateWorkerConfiguration: Codable, Equatable {
     func save() throws {
         _ = try request("/v1/jobs")
         guard ["original", "mp3"].contains(output) else { throw URLError(.badURL) }
-        let data = try JSONEncoder().encode(self)
+        var stored = self
+        let previous = Self.load()
+        stored.credentialID = previous?.origin == origin && previous?.token == token
+            ? (previous?.credentialID ?? UUID()) : UUID()
+        let data = try JSONEncoder().encode(stored)
         let status = SecItemUpdate(Self.query as CFDictionary,
                                    [kSecValueData as String: data] as CFDictionary)
         if status == errSecItemNotFound {
@@ -454,6 +461,7 @@ private struct PrivateMediaWorkerView: View {
                         try configuration.save()
                         if previous?.origin != configuration.origin || previous?.token != configuration.token {
                             UserDefaults.standard.removeObject(forKey: "privateWorker.lastJob")
+                            BackgroundAudioDownloader.shared.cancelPrivateWorkerTransfers()
                             jobID = ""
                             job = nil
                         }
@@ -464,6 +472,7 @@ private struct PrivateMediaWorkerView: View {
                 Button("Forget private server", role: .destructive) {
                     do {
                         try PrivateWorkerConfiguration.forget()
+                        BackgroundAudioDownloader.shared.cancelPrivateWorkerTransfers()
                         origin = ""; token = ""; automatic = false; jobID = ""; job = nil
                         notice = "Private server configuration removed."
                     } catch { notice = "Could not remove the configuration." }
@@ -531,7 +540,9 @@ private struct PrivateMediaWorkerView: View {
     private enum Operation: Equatable { case submit, refresh, save }
 
     private var configuration: PrivateWorkerConfiguration {
-        .init(origin: origin, token: token, output: output, automatic: automatic)
+        let saved = PrivateWorkerConfiguration.load()
+        return .init(origin: origin, token: token, output: output, automatic: automatic,
+                     credentialID: saved?.origin == origin && saved?.token == token ? saved?.credentialID : nil)
     }
 
     private func perform(_ operation: Operation) {
