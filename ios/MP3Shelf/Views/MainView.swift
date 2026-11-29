@@ -297,7 +297,10 @@ struct PlaybackErrorBanner: View {
     var body: some View {
         if let message = playback.playbackError {
             VStack(alignment: .leading, spacing: 8) {
-                Text(message).font(.callout).fixedSize(horizontal: false, vertical: true)
+                Text(message)
+                    .font(.callout)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityAddTraits(.isHeader)
                 ViewThatFits(in: .horizontal) {
                     HStack {
                         retryButton
