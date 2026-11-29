@@ -51,6 +51,7 @@ enum LyricsParser {
                 items.append((nil, text))
                 continue
             }
+            let itemCountBeforeTags = items.count
             var seenTimestamps = Set<TimeInterval>()
             for match in matches {
                 func value(_ capture: Int) -> String? {
@@ -65,6 +66,10 @@ enum LyricsParser {
                 if seenTimestamps.insert(timestamp).inserted {
                     items.append((timestamp, text))
                 }
+            }
+            // Preserve lyric text even when every leading timing tag is invalid.
+            if items.count == itemCountBeforeTags {
+                items.append((nil, text))
             }
         }
         if items.contains(where: { $0.0 != nil }) {

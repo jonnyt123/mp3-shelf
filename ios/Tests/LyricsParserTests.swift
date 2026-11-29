@@ -44,6 +44,9 @@ struct LyricsParserTests {
         let duplicateTags = LyricsParser.parse("[00:01.0][00:01.000][00:02.00]Repeat\n[00:01.00]Translation")
         expect(duplicateTags.map(\.time) == [1, 1, 2], "equivalent duplicate tags on one line collapse")
         expect(duplicateTags.map(\.text) == ["Repeat", "Translation", "Repeat"], "separate lyric lines at the same time remain distinct")
+        let invalidTags = LyricsParser.parse("[00:99]Untimed words\n[00:61][00:02]Timed words")
+        expect(invalidTags.map(\.text) == ["Timed words", "Untimed words"], "invalid timing tags do not discard lyric text")
+        expect(invalidTags.map(\.time) == [2, nil], "valid tags still take precedence over invalid tags")
         print("Lyrics parsing tests passed")
     }
 }
