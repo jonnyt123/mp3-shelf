@@ -1140,10 +1140,7 @@ final class MusicLibrary: ObservableObject {
         guard let playlist = playlists.first(where: { $0.id == playlistID }),
               !playlist.missingTracks.isEmpty else { return }
         if let index = discoveryJobs.firstIndex(where: { $0.playlistID == playlistID && !$0.isComplete }) {
-            discoveryJobs[index].isPaused = false
-            discoveryJobs[index].lastError = nil
-            discoveryJobs[index].nextRetryAt = nil
-            discoveryJobs[index].transientFailureCount = nil
+            discoveryJobs[index].resumeAfterUserRequest()
         } else {
             discoveryJobs.removeAll { $0.playlistID == playlistID }
             discoveryJobs.append(SourceDiscoveryJob(playlistID: playlistID, wishes: playlist.missingTracks))
@@ -1165,10 +1162,7 @@ final class MusicLibrary: ObservableObject {
 
     func resumeSourceDiscovery(for playlistID: UUID) {
         guard let index = discoveryJobs.firstIndex(where: { $0.playlistID == playlistID }) else { return }
-        discoveryJobs[index].isPaused = false
-        discoveryJobs[index].lastError = nil
-        discoveryJobs[index].nextRetryAt = nil
-        discoveryJobs[index].transientFailureCount = nil
+        discoveryJobs[index].resumeAfterUserRequest()
         persistDiscovery()
         resumePendingDiscovery()
     }
@@ -1635,8 +1629,8 @@ final class MusicLibrary: ObservableObject {
                           ) else { break }
                     // No usable fallback: preserve the current wish without spending
                     // another retry or falsely recording the remaining songs as misses.
-                    job.isPaused = true
-                    job.lastError = failure.localizedDescription
+                    job.deferProviderRecovery()
+                    retryScheduled = !job.isPaused
                 } catch {
                     guard job.isCurrent(in: discoveryJobs, at: index) else { break }
                     // A network handoff or user pause must not burn through

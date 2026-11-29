@@ -139,8 +139,77 @@ enum SourceDiscoveryJobTests {
                         "no fallback preserves the typed outage for playlist pause")
     }
 
+    private static func verifyPersistentProviderRecovery() throws {
+        let now = Date(timeIntervalSince1970: 1_700_000_000)
+        let wishes = [
+            PlaylistWish(title: "Saved", artist: "Artist", album: "", spotifyURL: nil, durationSeconds: 180),
+            PlaylistWish(title: "Pending", artist: "Artist", album: "", spotifyURL: nil, durationSeconds: 181)
+        ]
+        var job = SourceDiscoveryJob(playlistID: UUID(), wishes: wishes)
+        job.record(.queued)
+        _ = job.reserveWebSearch(for: wishes[1].id)
+        job.recordTransientFailure("Earlier timeout", at: now)
+        job.deferProviderRecovery(at: now)
+        let deadline = now.addingTimeInterval(300)
+        verifyDiscovery(!job.isPaused && job.nextIndex == 1 && job.queued == 1 &&
+                        job.transientFailureCount == 1 && job.nextLookupAt == deadline,
+                        "provider cooldown preserves cursor, queued transfers and network retry budget")
+        let stored = try JSONEncoder().encode(job)
+        job = try JSONDecoder().decode(SourceDiscoveryJob.self, from: stored)
+        verifyDiscovery(job.providerRecoveryCount == 1 && job.providerRetryAt == deadline &&
+                        job.webSearchWishIDs == [wishes[1].id] &&
+                        !job.prepareLookup(at: deadline.addingTimeInterval(-1)),
+                        "provider recovery deadline and search reservations survive restart")
+        verifyDiscovery(BackgroundDiscoveryPolicy.earliestUsefulDate(for: [job], at: now) == deadline &&
+                        !BackgroundDiscoveryPolicy.canProcess(onWiFi: true, job: job, at: now),
+                        "background scheduler honors provider cooldown")
+        job.isPaused = true
+        verifyDiscovery(!job.prepareLookup(at: deadline) &&
+                        !BackgroundDiscoveryPolicy.hasPending([job]),
+                        "explicit pause blocks automatic recovery after deadline")
+        job.resumeAfterUserRequest()
+        verifyDiscovery(!job.isPaused && !job.prepareLookup(at: now) &&
+                        job.prepareLookup(at: deadline),
+                        "manual resume cannot bypass persisted cooldown")
+        for attempt in 1...SourceDiscoveryJob.maxAutomaticProviderRecoveries {
+            job.deferProviderRecovery(at: deadline.addingTimeInterval(Double(attempt) * 300))
+            verifyDiscovery(!job.isPaused && job.providerRecoveryCount == attempt,
+                            "bounded automatic provider recovery remains pending")
+        }
+        job.deferProviderRecovery(at: deadline.addingTimeInterval(1200))
+        verifyDiscovery(job.isPaused && job.nextIndex == 1 && job.failed == 0 &&
+                        job.unavailable == 0 && job.queued == 1,
+                        "exhausted provider recovery pauses without discarding a recording")
+        job.resumeAfterUserRequest()
+        verifyDiscovery(job.providerRecoveryCount == nil && !job.isPaused &&
+                        !job.prepareLookup(at: deadline.addingTimeInterval(1200)),
+                        "explicit retry resets only recovery budget, not provider deadline")
+        job.record(.queued)
+        verifyDiscovery(job.isComplete && job.providerRetryAt == nil && job.providerRecoveryCount == nil,
+                        "successful progress clears provider recovery bookkeeping")
+        var restored = RecordingProviderCircuit()
+        restored.restoreCooldown(until: deadline, now: now.addingTimeInterval(60), uptime: 10)
+        verifyDiscovery(!restored.mayAttempt(at: 249) && restored.mayAttempt(at: 250),
+                        "relaunch restores only remaining monotonic cooldown")
+        var expired = RecordingProviderCircuit()
+        expired.restoreCooldown(until: deadline, now: deadline, uptime: 10)
+        verifyDiscovery(expired.mayAttempt(at: 10), "expired persisted cooldown is not restored")
+        var skewed = RecordingProviderCircuit()
+        skewed.restoreCooldown(until: now.addingTimeInterval(86_400), now: now, uptime: 10)
+        verifyDiscovery(!skewed.mayAttempt(at: 309) && skewed.mayAttempt(at: 310),
+                        "wall clock skew cannot restore an unbounded provider cooldown")
+        var legacy = try JSONSerialization.jsonObject(with: stored) as! [String: Any]
+        legacy.removeValue(forKey: "providerRetryAt")
+        legacy.removeValue(forKey: "providerRecoveryCount")
+        let old = try JSONDecoder().decode(SourceDiscoveryJob.self,
+            from: JSONSerialization.data(withJSONObject: legacy))
+        verifyDiscovery(old.providerRetryAt == nil && old.providerRecoveryCount == nil &&
+                        old.nextIndex == 1, "legacy checkpoints decode without provider recovery fields")
+    }
+
     @MainActor static func main() async throws {
         verifyProviderCircuit()
+        try verifyPersistentProviderRecovery()
         try await verifyRecordingStreamFallbacks()
         verifyDiscovery(AudioDownloadDiagnostics.maySearchForAnotherSource(
             reason: AudioDownloadDiagnostics.http(403), recordedAdvice: nil),

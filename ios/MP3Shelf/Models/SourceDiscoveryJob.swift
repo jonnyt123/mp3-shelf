@@ -234,7 +234,7 @@ enum RecordingProviderCompatibilityFailure: LocalizedError, SourceLookupRetryabl
         case .suspected:
             return "The recording provider returned an incompatible response. Trying other available sources."
         case .coolingDown:
-            return "The recording provider is temporarily unavailable. Remaining songs are preserved. Wait five minutes before resuming, or import an audio file you have permission to use."
+            return "The recording provider is temporarily unavailable. Remaining songs are preserved; recovery will retry after a cooldown when permitted."
         }
     }
 }
@@ -266,6 +266,15 @@ struct RecordingProviderCircuit {
         }
         firstFailureAt = uptime
         return .suspected
+    }
+
+    /// Restore only a bounded remaining delay, translating persisted wall
+    /// time into monotonic time for the current process.
+    mutating func restoreCooldown(until deadline: Date, now: Date, uptime: TimeInterval) {
+        let remaining = min(Self.cooldown, deadline.timeIntervalSince(now))
+        guard remaining > 0 else { return }
+        cooldownUntil = uptime + remaining
+        firstFailureAt = nil
     }
 
     mutating func recordSuccess() {
@@ -524,6 +533,39 @@ struct SourceDiscoveryJob: Codable, Equatable, Identifiable {
     // Optional fields preserve decoding of checkpoints created by older builds.
     var transientFailureCount: Int? = nil
     var nextRetryAt: Date? = nil
+    // Provider-wide recovery is independent of per-song network retries.
+    var providerRetryAt: Date? = nil
+    var providerRecoveryCount: Int? = nil
+    static let maxAutomaticProviderRecoveries = 3
+
+    private var combinedRetryAt: Date? {
+        if let providerRetryAt, let nextRetryAt { return max(providerRetryAt, nextRetryAt) }
+        return providerRetryAt ?? nextRetryAt
+    }
+
+    /// A manual pause remains authoritative; a user retry cannot bypass the
+    /// persisted cooldown or spend additional web-search credits.
+    mutating func resumeAfterUserRequest() {
+        if isPaused { providerRecoveryCount = nil }
+        isPaused = false
+        lastError = nil
+        nextRetryAt = nil
+        transientFailureCount = nil
+    }
+
+    mutating func deferProviderRecovery(at date: Date = .now) {
+        guard !isPaused, !isComplete, currentWish != nil else { return }
+        providerRetryAt = max(providerRetryAt ?? date,
+                              date.addingTimeInterval(RecordingProviderCircuit.cooldown))
+        let count = min(Self.maxAutomaticProviderRecoveries, max(0, providerRecoveryCount ?? 0))
+        if count >= Self.maxAutomaticProviderRecoveries {
+            isPaused = true
+            lastError = "The recording provider is still unavailable after automatic recovery. Your playlist is preserved. Resume after the cooldown or import authorized audio."
+        } else {
+            providerRecoveryCount = count + 1
+            lastError = RecordingProviderCompatibilityFailure.coolingDown.localizedDescription
+        }
+    }
 
     static let maxAutomaticWebSearches = 20
 
@@ -613,9 +655,16 @@ struct SourceDiscoveryJob: Codable, Equatable, Identifiable {
             let clamped = min(max(0, attempts), Self.automaticRetryLimit)
             if attempts != clamped { transientFailureCount = clamped; changed = true }
         }
-        if isComplete && (nextRetryAt != nil || transientFailureCount != nil) {
+        if let count = providerRecoveryCount {
+            let clamped = min(max(0, count), Self.maxAutomaticProviderRecoveries)
+            if count != clamped { providerRecoveryCount = clamped; changed = true }
+        }
+        if isComplete && (nextRetryAt != nil || transientFailureCount != nil ||
+                          providerRetryAt != nil || providerRecoveryCount != nil) {
             nextRetryAt = nil
             transientFailureCount = nil
+            providerRetryAt = nil
+            providerRecoveryCount = nil
             changed = true
         }
         return changed
@@ -623,10 +672,10 @@ struct SourceDiscoveryJob: Codable, Equatable, Identifiable {
 
     var nextLookupAt: Date? {
         guard let wish = currentWish, let deadlines = sourceRecoveryNotBefore,
-              let recovery = deadlines[wish.id.uuidString] else { return nextRetryAt }
+              let recovery = deadlines[wish.id.uuidString] else { return combinedRetryAt }
         // A provider retry belongs to the current lookup. A recovered link
         // has its own deadline, so other pending songs can use that time.
-        if let nextRetryAt { return max(recovery, nextRetryAt) }
+        if let combinedRetryAt { return max(recovery, combinedRetryAt) }
         var earliest = recovery
         for pending in wishes.dropFirst(nextIndex + 1) {
             guard let deadline = deadlines[pending.id.uuidString] else { return nil }
@@ -642,10 +691,11 @@ struct SourceDiscoveryJob: Codable, Equatable, Identifiable {
     /// Move the first ready pending song to the cursor if its predecessor
     /// is waiting for a replacement link. The processed prefix stays intact.
     mutating func prepareLookup(at date: Date) -> Bool {
-        guard let wish = currentWish, nextRetryAt.map({ $0 <= date }) ?? true else { return false }
+        guard !isPaused, let wish = currentWish,
+              combinedRetryAt.map({ $0 <= date }) ?? true else { return false }
         guard let deadlines = sourceRecoveryNotBefore,
               let recovery = deadlines[wish.id.uuidString], recovery > date else { return true }
-        guard nextRetryAt == nil,
+        guard combinedRetryAt == nil,
               let readyIndex = wishes.indices.dropFirst(nextIndex + 1).first(where: {
                   (deadlines[wishes[$0].id.uuidString] ?? date) <= date
               }) else { return false }
@@ -769,5 +819,7 @@ struct SourceDiscoveryJob: Codable, Equatable, Identifiable {
         lastError = nil
         transientFailureCount = nil
         nextRetryAt = nil
+        providerRetryAt = nil
+        providerRecoveryCount = nil
     }
 }

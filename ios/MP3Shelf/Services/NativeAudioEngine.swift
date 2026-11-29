@@ -7,6 +7,14 @@ actor NativeAudioEngine {
     static let shared = NativeAudioEngine()
     private var resolving = false
     private var providerCircuit = RecordingProviderCircuit()
+    private let providerCooldownKey = "mp3shelf.recordingProviderCooldownUntil"
+
+    init() {
+        if let deadline = UserDefaults.standard.object(forKey: providerCooldownKey) as? Date {
+            providerCircuit.restoreCooldown(until: deadline, now: Date(),
+                                            uptime: ProcessInfo.processInfo.systemUptime)
+        }
+    }
 
     private func checkProviderAvailability() throws {
         try Task.checkCancellation()
@@ -17,7 +25,12 @@ actor NativeAudioEngine {
 
     private func recordProviderCompatibilityFailure() throws -> RecordingProviderCompatibilityFailure {
         try Task.checkCancellation()
-        return providerCircuit.recordCompatibilityFailure(at: ProcessInfo.processInfo.systemUptime)
+        let failure = providerCircuit.recordCompatibilityFailure(at: ProcessInfo.processInfo.systemUptime)
+        if failure == .coolingDown {
+            UserDefaults.standard.set(Date().addingTimeInterval(RecordingProviderCircuit.cooldown),
+                                      forKey: providerCooldownKey)
+        }
+        return failure
     }
     private var resolutionWaiters: [(UUID, CheckedContinuation<Void, Error>)] = []
 
@@ -161,6 +174,7 @@ actor NativeAudioEngine {
             }
             try Task.checkCancellation()
             providerCircuit.recordSuccess()
+            UserDefaults.standard.removeObject(forKey: providerCooldownKey)
             return sources
         } catch let error as YouTubeKitError {
             try Task.checkCancellation()
