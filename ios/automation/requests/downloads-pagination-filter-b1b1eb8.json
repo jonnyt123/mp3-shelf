@@ -1,0 +1,18 @@
+{
+  "kind": "edit",
+  "lane": "downloads",
+  "parent": "b1b1eb84c95352576e6c90a20bd585277296ad41",
+  "message": "Reject pagination that silently drops previous collection query filters",
+  "edits": [
+    {
+      "path": "ios/MP3Shelf/Services/SpotifyService.swift",
+      "before": "              let previousParams = previous.queryItems,\n              previousParams.filter({ $0.name == \"limit\" }).count == 1,",
+      "after": "              let previousParams = previous.queryItems,\n              previousParams.allSatisfy({ $0.name == \"limit\" || $0.name == \"offset\" }),\n              previousParams.filter({ $0.name == \"limit\" }).count == 1,"
+    },
+    {
+      "path": "ios/Tests/SpotifyRefreshTests.swift",
+      "before": "        for query in [\"limit=%2B50\", \"limit=50&limit=50\", \"limit=50&offset=0&offset=0\"] {",
+      "after": "        for query in [\"limit=%2B50\", \"limit=50&limit=50\", \"limit=50&offset=0&offset=0\", \"limit=50&offset=0&market=CA\", \"limit=50&fields=items\"] {"
+    }
+  ]
+}
