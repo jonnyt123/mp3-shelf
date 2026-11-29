@@ -345,7 +345,10 @@ final class SpotifyService: NSObject, ObservableObject {
         formatter.locale = Locale(identifier: "en_US_POSIX")
         formatter.timeZone = TimeZone(secondsFromGMT: 0)
         formatter.dateFormat = "EEE, dd MMM yyyy HH:mm:ss 'GMT'"
-        guard let date = formatter.date(from: trimmed) else { return nil }
+        // DateFormatter accepts some noncanonical spellings even in strict mode.
+        // Round-trip the IMF-fixdate to reject malformed server delays.
+        guard let date = formatter.date(from: trimmed),
+              formatter.string(from: date) == trimmed else { return nil }
         let seconds = date.timeIntervalSince(now)
         guard seconds >= -1, seconds <= 10 else { return nil }
         return max(1, Int(ceil(seconds)))
