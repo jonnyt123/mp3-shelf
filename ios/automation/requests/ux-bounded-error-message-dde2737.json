@@ -1,0 +1,13 @@
+{
+  "kind": "edit",
+  "lane": "ux",
+  "parent": "dde2737cee219dac2f458a8346b48439755759e7",
+  "message": "Keep playback recovery actions reachable for long error messages",
+  "edits": [
+    {
+      "path": "ios/MP3Shelf/Views/MainView.swift",
+      "before": "            VStack(alignment: .leading, spacing: 8) {\n                Text(message)\n                    .font(.callout)\n                    .fixedSize(horizontal: false, vertical: true)\n                    .accessibilityAddTraits(.isHeader)",
+      "after": "            VStack(alignment: .leading, spacing: 8) {\n                ViewThatFits(in: .vertical) {\n                    Text(message)\n                        .font(.callout)\n                        .fixedSize(horizontal: false, vertical: true)\n                        .accessibilityAddTraits(.isHeader)\n                    ScrollView {\n                        Text(message)\n                            .font(.callout)\n                            .fixedSize(horizontal: false, vertical: true)\n                            .frame(maxWidth: .infinity, alignment: .leading)\n                            .accessibilityAddTraits(.isHeader)\n                    }\n                }\n                .frame(maxHeight: dynamicTypeSize.isAccessibilitySize ? 160 : 100, alignment: .topLeading)"
+    }
+  ]
+}
