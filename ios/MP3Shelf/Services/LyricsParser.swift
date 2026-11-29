@@ -45,7 +45,9 @@ enum LyricsParser {
                 .trimmingCharacters(in: .whitespacesAndNewlines)
             guard !text.isEmpty else { continue }
             if matches.isEmpty {
-                guard !text.hasPrefix("[") else { continue }
+                // Skip standalone LRC metadata, not plain-text section labels or bracketed lyrics.
+                let metadata = text.range(of: #"^\[[A-Za-z][A-Za-z0-9_-]*\s*:[^\]]*\]$"#, options: .regularExpression)
+                guard metadata == nil else { continue }
                 items.append((nil, text))
                 continue
             }
