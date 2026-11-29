@@ -154,13 +154,15 @@ enum SpotifyPlaylistSync {
     }
 
     static func merge(previous: [PlaylistWish], latest: [PlaylistWish]) -> [PlaylistWish] {
-        var buckets = Dictionary(grouping: previous, by: identity)
+        let buckets = Dictionary(grouping: previous, by: identity)
+        var offsets: [String: Int] = [:]
         return latest.map { updated in
             let key = identity(updated)
-            guard var old = buckets[key], !old.isEmpty else { return updated }
+            let offset = offsets[key, default: 0]
+            guard let old = buckets[key], old.indices.contains(offset) else { return updated }
             var stable = updated
-            stable.id = old.removeFirst().id
-            buckets[key] = old
+            stable.id = old[offset].id
+            offsets[key] = offset + 1
             return stable
         }
     }

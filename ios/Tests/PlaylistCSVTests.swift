@@ -249,6 +249,19 @@ enum PlaylistCSVTests {
             previous: duplicateOld, latest: [duplicate, previous[0]])
         check(duplicateSync.map(\.id) == duplicateOld.map(\.id),
               "duplicate Spotify track occurrences keep distinct persisted IDs")
+        let repeatedOld = (0..<5000).map { _ in
+            PlaylistWish(title: "Repeat", artist: "Band", album: "",
+                         spotifyURL: previous[0].spotifyURL, durationSeconds: 180)
+        }
+        let repeatedLatest = (0..<5001).map { _ in
+            PlaylistWish(title: "Repeat", artist: "Band", album: "Updated",
+                         spotifyURL: previous[0].spotifyURL, durationSeconds: 180)
+        }
+        let repeatedSync = SpotifyPlaylistSync.merge(previous: repeatedOld, latest: repeatedLatest)
+        check(Array(repeatedSync.prefix(5000)).map(\.id) == repeatedOld.map(\.id) &&
+              repeatedSync.last?.id == repeatedLatest.last?.id &&
+              repeatedSync.allSatisfy { $0.album == "Updated" },
+              "large duplicate refresh preserves occurrence order and retains new excess entries")
         let oldNoLink = PlaylistWish(title: "Unlinked Track", artist: "Band",
                                      album: "", spotifyURL: nil, durationSeconds: 222)
         let newNoLink = PlaylistWish(title: "Unlinked Track", artist: "Band",
