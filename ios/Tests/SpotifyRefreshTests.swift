@@ -216,7 +216,17 @@ __METHOD__
                 preconditionFailure("Malformed previous offset treated as zero")
             } catch {}
         }
-        print("PASS: pagination preserves the exact encoded endpoint and validates previous offsets")
+        for query in ["limit=%2B50", "limit=50&limit=50", "limit=50&offset=0&offset=0"] {
+            let ambiguous = URL(string: "https://api.spotify.com/v1/me/playlists?" + query)!
+            do {
+                _ = try PlaylistHarness.safeNext("?limit=50&offset=50", for: ambiguous, returnedItems: 0)
+                preconditionFailure("Ambiguous previous pagination cursor accepted")
+            } catch {}
+        }
+        let paddedPrevious = URL(string: "https://api.spotify.com/v1/me/playlists?limit=050&offset=000")!
+        let paddedPreviousNext = try PlaylistHarness.safeNext("?limit=50&offset=50", for: paddedPrevious, returnedItems: 0)
+        precondition(paddedPreviousNext != nil, "Valid padded previous cursor rejected")
+        print("PASS: pagination preserves the exact encoded endpoint and validates previous offsets and limits")
         let h = PlaylistHarness()
         let a = Task { try await h.refreshPlaylists() }
         while h.pending.count < 1 { await Task.yield() }

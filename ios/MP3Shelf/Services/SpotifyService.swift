@@ -710,7 +710,13 @@ final class SpotifyService: NSObject, ObservableObject {
               let offsetText = params.first(where: { $0.name == "offset" })?.value,
               !offsetText.isEmpty, offsetText.utf8.allSatisfy({ (48...57).contains($0) }),
               let offset = Int(offsetText),
-              let previousLimit = previous.queryItems?.first(where: { $0.name == "limit" })?.value.flatMap(Int.init),
+              let previousParams = previous.queryItems,
+              previousParams.filter({ $0.name == "limit" }).count == 1,
+              previousParams.filter({ $0.name == "offset" }).count <= 1,
+              let previousLimitText = previousParams.first(where: { $0.name == "limit" })?.value,
+              !previousLimitText.isEmpty,
+              previousLimitText.utf8.allSatisfy({ (48...57).contains($0) }),
+              let previousLimit = Int(previousLimitText),
               (1...50).contains(previousLimit),
               let previousOffset = previous.queryItems?.first(where: { $0.name == "offset" }).map({ item in
                   item.value.flatMap { value in
