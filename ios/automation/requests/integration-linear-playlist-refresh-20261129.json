@@ -1,0 +1,7 @@
+{
+  "kind": "compose",
+  "lane": "integration",
+  "sourceLane": "product",
+  "source": "311a8a1168a1770cd6b621154709426129afd202",
+  "message": "Preserve duplicate occurrence IDs in linear-time playlist refresh"
+}
