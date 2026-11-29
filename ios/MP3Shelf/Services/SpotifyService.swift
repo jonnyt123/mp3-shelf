@@ -230,6 +230,7 @@ final class SpotifyService: NSObject, ObservableObject {
     /// Resolve a pasted Spotify share link using the user's authenticated
     /// playlist permissions, then the regular one-tap source-discovery flow.
     func playlistFromLink(_ value: String) async throws -> SpotifyPlaylist {
+        try Task.checkCancellation()
         guard token != nil else { throw SpotifyError.notConnected }
         guard let identifier = SpotifyPlaylistLinks.playlistID(from: value),
               // Share-link parsing is a separate trust boundary from API URL
@@ -247,10 +248,14 @@ final class SpotifyService: NSObject, ObservableObject {
         guard generation == authorizationGeneration, token != nil else {
             throw SpotifyError.notConnected
         }
+        guard playlist.id == identifier else {
+            throw SpotifyError.api("Spotify returned a different playlist than requested.")
+        }
         return playlist
     }
 
     func getTrackList(for playlist: SpotifyPlaylist) async throws -> [PlaylistWish] {
+        try Task.checkCancellation()
         guard token != nil else { throw SpotifyError.notConnected }
         let generation = authorizationGeneration
         // Playlist IDs are opaque Spotify base62 identifiers, never URL paths.

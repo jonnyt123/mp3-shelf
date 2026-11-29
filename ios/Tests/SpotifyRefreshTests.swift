@@ -260,6 +260,7 @@ __METHOD__
         try await c.value
         precondition(h.playlists.map(\.id) == ["latest"])
         print("PASS: superseded transport error is ignored")
+        let generationBeforeCancellation = h.playlistRefreshGeneration
         let cancelledReload = Task { @MainActor in
             withUnsafeCurrentTask { $0?.cancel() }
             try await h.refreshPlaylists()
@@ -269,6 +270,7 @@ __METHOD__
             preconditionFailure("Already cancelled reload succeeded")
         } catch is CancellationError {}
         precondition(h.pending.count == 4, "Cancelled reload started a transport request")
+        precondition(h.playlistRefreshGeneration == generationBeforeCancellation, "Cancelled reload superseded legitimate work")
         precondition(h.playlists.map(\.id) == ["latest"], "Cancelled reload changed playlists")
     }
 }
