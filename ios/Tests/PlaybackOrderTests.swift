@@ -246,6 +246,22 @@ struct PlaybackOrderTests {
             assert(order.next(automatic: true, loop: .off) == nil)
         }
 
+        // Recover a deleted current recording, then explicitly re-add it.
+        order.reset(queue: Array(songs.prefix(3)), current: songs[0], shuffled: true)
+        order.retainAvailable(Set([songs[1], songs[2]]))
+        assert(order.next(automatic: true, loop: .off) != nil)
+        assert(!order.queueIDs.contains(songs[0]))
+        order.select(songs[0])
+        while order.next(automatic: true, loop: .off) != nil {}
+        let recoveredCycle = order.upcomingIDs(limit: 10, loop: .all)
+        assert(recoveredCycle.count == 2)
+        assert(Set(recoveredCycle).count == 2)
+        assert(!recoveredCycle.contains(order.currentID!))
+        for expected in recoveredCycle {
+            assert(order.next(automatic: true, loop: .all) == expected)
+        }
+        assert(order.next(automatic: true, loop: .off) == nil)
+
         print("PASS PlaybackOrder: shuffle exhaustion, previews, history, repeat, manual controls, pruning, single-song")
     }
 }

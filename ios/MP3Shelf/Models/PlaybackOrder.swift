@@ -44,6 +44,7 @@ struct PlaybackOrder {
             queueIDs.removeAll { $0 == removed }
             remainingShuffle.removeAll { $0 == removed }
             playHistory.removeAll { $0 == removed }
+            nextCycleOrder.removeAll { $0 == removed }
         }
         currentID = id
         unavailableAnchor = nil
@@ -280,9 +281,9 @@ struct PlaybackOrder {
     private func nextCycleCandidates(excluding current: UUID) -> [UUID] {
         let eligible = playableIDs.filter { $0 != current }
         let allowed = Set(eligible)
-        let ordered = nextCycleOrder.filter { allowed.contains($0) }
-        let included = Set(ordered)
-        return ordered + eligible.filter { !included.contains($0) }
+        var included = Set<UUID>()
+        let ordered = nextCycleOrder.filter { allowed.contains($0) && included.insert($0).inserted }
+        return ordered + eligible.filter { included.insert($0).inserted }
     }
 
     func upcomingIDs(limit: Int, loop: PlaybackLoopMode) -> [UUID] {
