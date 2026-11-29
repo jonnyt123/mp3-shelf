@@ -1,0 +1,7 @@
+{
+  "kind": "compose",
+  "lane": "integration",
+  "sourceLane": "playback",
+  "source": "4532a8d50faab8d567369b8c45068949004426a9",
+  "message": "Compose eligible shuffle repeat-cycle preview candidates and regression"
+}
