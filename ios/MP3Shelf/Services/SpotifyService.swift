@@ -179,6 +179,7 @@ final class SpotifyService: NSObject, ObservableObject {
 
     func refreshPlaylists() async throws {
         guard token != nil else { throw SpotifyError.notConnected }
+        try Task.checkCancellation()
         let generation = authorizationGeneration
         playlistRefreshGeneration &+= 1
         let refreshGeneration = playlistRefreshGeneration
