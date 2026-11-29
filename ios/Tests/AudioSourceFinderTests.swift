@@ -275,6 +275,24 @@ enum AudioSourceFinderTests {
         verify(AudioSourceFinder.ccMixterCandidates(
             in: Data("not xml".utf8), matching: wish) == nil,
                "malformed publisher RSS cannot create any MP3 candidates")
+        let completeRSS = try AudioSourceFinder.completeCCMixterCandidates(
+            in: Data(ccMixterFeed.utf8), matching: wish)
+        verify(completeRSS.count == 1, "complete ccMixter RSS remains eligible")
+        let fullRSS = "<rss><channel>" + String(repeating:
+            "<item><title>Unrelated</title><link>https://ccmixter.org/files/test/1</link></item>",
+            count: 20) + "</channel></rss>"
+        do {
+            _ = try AudioSourceFinder.completeCCMixterCandidates(in: Data(fullRSS.utf8), matching: wish)
+            fatalError("FAIL: a full ccMixter page cannot certify uniqueness")
+        } catch AudioSourceFinder.SourceError.unavailable {
+            verify(true, "full ccMixter RSS is treated as incomplete")
+        }
+        do {
+            _ = try AudioSourceFinder.completeCCMixterCandidates(in: Data("<rss>".utf8), matching: wish)
+            fatalError("FAIL: malformed RSS is not a healthy miss")
+        } catch AudioSourceFinder.SourceError.invalidResponse {
+            verify(true, "malformed ccMixter RSS reports invalid response")
+        }
         let ccMixterWrongLicense = ccMixterFeed.replacingOccurrences(
             of: "https://creativecommons.org/licenses/by/4.0/",
             with: "https://example.com/terms")

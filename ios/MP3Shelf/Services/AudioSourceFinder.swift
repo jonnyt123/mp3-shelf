@@ -2603,17 +2603,32 @@ extension AudioSourceFinder {
         })
     }
 
+    /// A full bounded RSS page cannot establish that a competing recording
+    /// does not exist beyond the requested limit. Do not certify uniqueness.
+    static func completeCCMixterCandidates(in data: Data,
+                                            matching wish: PlaylistWish) throws -> [AudioCatalogMatch] {
+        guard let tracks = CCMixterRSSReader().read(data) else { throw SourceError.invalidResponse }
+        guard tracks.count < 20 else { throw SourceError.unavailable }
+        let eligible = tracks.compactMap { ccMixterCandidate($0, for: wish) }
+        for group in Dictionary(grouping: eligible, by: { $0.downloadURL }).values {
+            guard let first = group.first,
+                  group.allSatisfy({ consistentOpenverseDuplicate(first, $0) }) else {
+                throw SourceError.unavailable
+            }
+        }
+        return uniqueDownloadSources(eligible)
+    }
+
     static func findCCMixter(for wish: PlaylistWish,
                              allowsCellular: Bool = false) async throws -> AudioCatalogMatch? {
         guard !wish.title.isEmpty, !wish.artist.isEmpty else { return nil }
-        let request = catalogRequest(for: ccMixterSearchURL(for: wish),
-                                     allowsCellular: allowsCellular)
-        let (data, response) = try await URLSession.shared.data(for: request)
-        guard let http = response as? HTTPURLResponse else { throw SourceError.invalidResponse }
-        guard http.statusCode == 200 else { throw SourceError.http(http.statusCode) }
-        guard !data.isEmpty, data.count <= 1_000_000,
-              let matches = ccMixterCandidates(in: data, matching: wish)
-        else { throw SourceError.invalidResponse }
+        // RSS must use the same origin guard and bounded throttling recovery
+        // as JSON catalogs; the shared URLSession bypassed both.
+        let data = try await requestCatalogData(ccMixterSearchURL(for: wish),
+                                                allowsCellular: allowsCellular,
+                                                maximumBytes: 1_000_000)
+        try Task.checkCancellation()
+        let matches = try completeCCMixterCandidates(in: data, matching: wish)
         // Distinct eligible uploads may be separate remixes or releases.
         // Do not treat matching RSS text as proof that versions are identical.
         return matches.count == 1 ? matches.first : nil
