@@ -1,0 +1,128 @@
+import json
+import subprocess
+import tempfile
+import threading
+import unittest
+import uuid
+from http.server import HTTPServer
+from pathlib import Path
+from urllib.error import HTTPError
+from urllib.request import Request, urlopen
+from unittest.mock import patch
+
+from media_worker import probe
+from mutagen.mp4 import MP4
+from service import Handler, Jobs, digest
+
+
+class ServiceTests(unittest.TestCase):
+    def setUp(self):
+        self.directory = tempfile.TemporaryDirectory()
+        self.addCleanup(self.directory.cleanup)
+        self.root = Path(self.directory.name)
+        self.assets = self.root / "assets"
+        self.assets.mkdir()
+        self.jobs = Jobs(self.root / "data", self.assets)
+        self.asset_id = str(uuid.uuid4())
+        self.source = self.assets / (self.asset_id + ".audio")
+        subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i",
+                        "sine=frequency=440:duration=3", "-c:a", "aac", "-f", "ipod",
+                        str(self.source)], check=True)
+        self.metadata = {"title": "Fixture", "artist": "Test Artist", "album": "Test Album",
+                         "duration": 3.0, "sha256": digest(self.source)}
+        (self.assets / (self.asset_id + ".json")).write_text(json.dumps(self.metadata))
+        self.server = HTTPServer(("127.0.0.1", 0), Handler)
+        self.server.jobs, self.server.token = self.jobs, "a" * 40
+        self.thread = threading.Thread(target=self.server.serve_forever, daemon=True)
+        self.thread.start()
+        self.addCleanup(self.close_server)
+        self.base = "http://127.0.0.1:" + str(self.server.server_port)
+
+    def close_server(self):
+        self.server.shutdown()
+        self.server.server_close()
+        self.thread.join()
+
+    def call(self, path, method="GET", body=None, authenticated=True):
+        headers = {"Authorization": "Bearer " + self.server.token} if authenticated else {}
+        data = None
+        if body is not None:
+            data = json.dumps(body).encode()
+            headers["Content-Type"] = "application/json"
+        request = Request(self.base + path, data=data, headers=headers, method=method)
+        try:
+            with urlopen(request, timeout=5) as response:
+                return response.status, response.read(), response.headers
+        except HTTPError as error:
+            with error:
+                return error.code, error.read(), error.headers
+
+    def submit(self, output="original"):
+        status, body, _ = self.call("/v1/jobs", "POST", {"asset_id": self.asset_id, "output": output})
+        self.assertEqual(status, 202)
+        return json.loads(body)
+
+    def test_authenticated_lifecycle_cache_and_download(self):
+        self.assertEqual(self.call("/v1/jobs", "POST", {}, False)[0], 401)
+        self.assertEqual(self.call("/v1/jobs", "POST", {"url": "https://example.invalid/audio"})[0], 400)
+        job = self.submit()
+        path = "/v1/jobs/" + job["id"]
+        self.assertEqual(self.submit()["id"], job["id"])
+        self.assertEqual(self.call(path + "/audio")[0], 409)
+        self.assertEqual(self.call(path, "DELETE")[0], 409)
+        self.assertTrue(self.jobs.work_once())
+        self.assertFalse(self.jobs.work_once())
+        status, body, _ = self.call(path)
+        self.assertEqual(status, 200)
+        ready = json.loads(body)
+        self.assertEqual(ready["state"], "ready")
+        self.assertEqual(ready["extension"], ".m4a")
+        self.assertNotIn("sha256", ready["recording"])
+        self.assertEqual(self.call(path + "/audio", authenticated=False)[0], 401)
+        status, audio, headers = self.call(path + "/audio")
+        self.assertEqual(status, 200)
+        self.assertEqual(headers["Content-Type"], "audio/mp4")
+        self.assertEqual(int(headers["Content-Length"]), len(audio))
+        downloaded = self.root / "downloaded.m4a"
+        downloaded.write_bytes(audio)
+        self.assertEqual(probe(downloaded)[0], "aac")
+        self.assertEqual(MP4(downloaded)["\xa9nam"], ["Fixture"])
+        restarted = Jobs(self.root / "data", self.assets)
+        restarted.recover()
+        self.assertEqual(restarted.submit(self.asset_id, "original")["id"], job["id"])
+        self.assertEqual(restarted.artifact(job["id"]).read_bytes(), audio)
+        self.assertEqual(self.call(path, "DELETE")[0], 200)
+        self.assertEqual(self.call(path)[0], 404)
+        self.assertFalse(list(self.jobs.outputs.iterdir()))
+
+    def test_recover_interrupted_and_reject_modified_source(self):
+        job = self.submit("mp3")
+        with self.jobs.db() as conn:
+            conn.execute("UPDATE jobs SET state='running' WHERE id=?", (job["id"],))
+        partial = self.jobs.outputs / (job["id"] + ".mp3")
+        partial.write_bytes(b"interrupted")
+        restarted = Jobs(self.root / "data", self.assets)
+        restarted.recover()
+        self.assertFalse(partial.exists())
+        self.assertEqual(restarted.status(job["id"])["state"], "queued")
+        self.assertTrue(restarted.work_once())
+        self.assertEqual(probe(restarted.artifact(job["id"]))[0], "mp3")
+        other = self.submit()
+        with self.source.open("ab") as source:
+            source.write(b"modified")
+        self.assertTrue(restarted.work_once())
+        self.assertEqual(restarted.status(other["id"])["state"], "failed")
+        self.assertEqual(self.call("/v1/jobs/" + other["id"] + "/audio")[0], 409)
+
+    def test_capacity_and_invalid_requests(self):
+        self.assertEqual(self.call("/v1/jobs", "POST", {"asset_id": "../secret", "output": "mp3"})[0], 400)
+        self.assertEqual(self.call("/v1/jobs", "POST", {"asset_id": str(uuid.uuid4()), "output": "mp3"})[0], 404)
+        self.assertEqual(self.call("/v1/jobs", "POST", {"asset_id": self.asset_id, "output": "wav"})[0], 400)
+        with patch("service.MAX_JOBS", 1):
+            job = self.submit()
+            self.assertEqual(self.submit()["id"], job["id"])
+            self.assertEqual(self.call("/v1/jobs", "POST", {"asset_id": self.asset_id, "output": "mp3"})[0], 429)
+
+
+if __name__ == "__main__":
+    unittest.main()
