@@ -222,6 +222,22 @@ struct PlaybackOrderTests {
         order.reset(queue: libraryQueue, current: libraryQueue[9_999], shuffled: false)
         assert(order.previous(loop: .off) == libraryQueue[9_998])
 
+        // Build shuffle cycles from the edited sequential queue on each enable.
+        order.reset(queue: Array(songs.prefix(3)), current: songs[0], shuffled: false)
+        assert(order.removeUpcoming(songs[1]))
+        order.select(songs[3])
+        for _ in 0..<2 {
+            order.setShuffle(true)
+            let start = order.currentID!
+            var cycle = [start]
+            while let song = order.next(automatic: true, loop: .off) { cycle.append(song) }
+            assert(cycle.count == 3 && Set(cycle) == Set([songs[0], songs[2], songs[3]]))
+            let boundaryPreview = order.upcomingIDs(limit: 3, loop: .all)
+            assert(boundaryPreview.count == 2 && !boundaryPreview.contains(order.currentID!))
+            for song in boundaryPreview { assert(order.next(automatic: true, loop: .all) == song) }
+            order.setShuffle(false)
+        }
+
         // At a Repeat All shuffle boundary, expose eligible next-cycle candidates.
         order.reset(queue: [songs[0], songs[1]], current: songs[0], shuffled: true)
         assert(order.next(automatic: true, loop: .off) == songs[1])
