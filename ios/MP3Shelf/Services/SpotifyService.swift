@@ -336,7 +336,9 @@ final class SpotifyService: NSObject, ObservableObject {
     // A date already elapsed gets the same one-second minimum as a zero delta.
     nonisolated static func boundedRetryAfter(_ value: String, now: Date) -> Int? {
         let trimmed = value.trimmingCharacters(in: .whitespacesAndNewlines)
-        if let seconds = Int(trimmed) {
+        // HTTP delta-seconds is one or more ASCII digits, not a signed integer.
+        if !trimmed.isEmpty, trimmed.utf8.allSatisfy({ (48...57).contains($0) }) {
+            guard let seconds = Int(trimmed) else { return nil }
             return (0...10).contains(seconds) ? max(1, seconds) : nil
         }
         let formatter = DateFormatter()
