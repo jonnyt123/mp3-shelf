@@ -58,19 +58,25 @@ struct PremiumEyebrow: View {
 }
 
 struct PremiumSectionHeading: View {
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     let title: String
     var detail: String? = nil
 
     var body: some View {
-        HStack(alignment: .firstTextBaseline) {
+        let layout = dynamicTypeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4))
+            : AnyLayout(HStackLayout(alignment: .firstTextBaseline))
+        layout {
             Text(title)
                 .font(.system(.title3, design: .rounded, weight: .bold))
                 .foregroundStyle(.white)
-            Spacer()
+                .fixedSize(horizontal: false, vertical: true)
             if let detail {
+                if !dynamicTypeSize.isAccessibilitySize { Spacer(minLength: 8) }
                 Text(detail)
                     .font(.caption.weight(.medium))
                     .foregroundStyle(ShelfTheme.subdued)
+                    .fixedSize(horizontal: false, vertical: true)
             }
         }
         .padding(.horizontal, 2)
