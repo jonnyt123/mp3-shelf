@@ -697,7 +697,9 @@ final class SpotifyService: NSObject, ObservableObject {
               components.user == nil, components.password == nil,
               components.port == nil || components.port == 443,
               components.fragment == nil,
-              components.path == previous.path,
+              // Compare the encoded path as well: an escaped slash must not
+              // turn a different wire endpoint into the same decoded path.
+              components.percentEncodedPath == previous.percentEncodedPath,
               let params = components.queryItems,
               params.count == 2,
               Set(params.map(\.name)) == Set(["limit", "offset"]),

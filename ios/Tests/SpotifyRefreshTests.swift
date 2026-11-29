@@ -169,6 +169,8 @@ try run([directory.appendingPathComponent("tests").path])
 
  // Extract the actual playlist method and exercise it with deterministic transport.
 let playlistMethod = section("    func refreshPlaylists() async throws {", "    /// Resolve a pasted Spotify")
+let paginationMethod = section("    private static func safeNext(", "\n}\n\nextension SpotifyService:")
+    .replacingOccurrences(of: "private static func safeNext", with: "static func safeNext")
 let playlistFixture = #"""
 import Foundation
 struct SpotifyPlaylist { let id: String; let name: String }
@@ -184,13 +186,19 @@ enum SpotifyError: Error { case notConnected; case api(String) }
         try await withCheckedThrowingContinuation { pending.append($0) }
     }
     static func isValidPlaylistID(_ id: String) -> Bool { !id.isEmpty }
-    static func safeNext(_ next: String?, for url: URL, returnedItems: Int) throws -> URL? {
-        next.flatMap(URL.init(string:))
-    }
+__PAGINATION__
 __METHOD__
 }
 @main enum PlaylistTests {
     @MainActor static func main() async throws {
+        let current = URL(string: "https://api.spotify.com/v1/me/playlists?limit=50&offset=0")!
+        let next = try PlaylistHarness.safeNext("?limit=50&offset=50", for: current, returnedItems: 0)
+        precondition(next != nil, "Valid relative cursor rejected")
+        do {
+            _ = try PlaylistHarness.safeNext("https://api.spotify.com/v1/me%2Fplaylists?limit=50&offset=50", for: current, returnedItems: 0)
+            preconditionFailure("Encoded slash changed the wire endpoint")
+        } catch {}
+        print("PASS: pagination preserves the exact encoded endpoint")
         let h = PlaylistHarness()
         let a = Task { try await h.refreshPlaylists() }
         while h.pending.count < 1 { await Task.yield() }
@@ -217,6 +225,7 @@ __METHOD__
 """#
 let playlistFile = directory.appendingPathComponent("Playlist.swift")
 try playlistFixture.replacingOccurrences(of: "__METHOD__", with: playlistMethod)
+    .replacingOccurrences(of: "__PAGINATION__", with: paginationMethod)
     .write(to: playlistFile, atomically: true, encoding: .utf8)
 let playlistBinary = directory.appendingPathComponent("playlist-tests").path
 try run(["swiftc", "-parse-as-library", playlistFile.path, "-o", playlistBinary])
