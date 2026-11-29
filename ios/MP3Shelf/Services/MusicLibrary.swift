@@ -1391,10 +1391,13 @@ final class MusicLibrary: ObservableObject {
         var importURL = fileURL
         if preserveOriginalWorkerAudio {
             let ext = fileURL.pathExtension.lowercased()
-            guard (ext == "m4a" && (try DownloadedAudioFormat.isAAC(fileURL))) ||
-                    (ext == "mp3" && (try DownloadedAudioFormat.isMP3(fileURL))) else {
-                throw MusicLibraryError.unsupportedFormat
+            let valid: Bool
+            switch ext {
+            case "m4a": valid = try DownloadedAudioFormat.isAAC(fileURL)
+            case "mp3": valid = try DownloadedAudioFormat.isMP3(fileURL)
+            default: valid = false
             }
+            guard valid else { throw MusicLibraryError.unsupportedFormat }
         } else if try !DownloadedAudioFormat.isMP3(fileURL) {
             try await withTaskCancellationHandler(operation: {
                 try await Task.detached(priority: .utility) {
