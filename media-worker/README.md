@@ -77,10 +77,59 @@ Authenticated API (Authorization: Bearer <token> on every request):
 - 429 indicates capacity reached; delete finished jobs before retrying.
 
 In the native candidate, Add Music > Private media worker accepts the HTTPS
-origin, token, asset UUID and format. Copy the returned job UUID to reconnect;
-refresh its status, then save a ready MP3 or M4A. Credentials are not put in
-URLs or persisted. Original Opus can be created by the worker but native
-import is not enabled; submit an MP3 job instead. This is a manual foreground
-import flow, not a replacement for automatic Spotify playlist discovery or
-the existing background transfer daemon. Native compilation/device testing
+origin, token, asset UUID and format. Save configuration explicitly to
+device-only Keychain. The last manual job ID is restored for the saved
+server. Visible polling is bounded; reopen or refresh to reconnect.
+Original Opus remains unsupported by native import. Automatic playlist
+matching is opt-in and uses the approved inventory before existing
+providers. The worker import path remains foreground-only; existing
+background transfers are unchanged. Native compilation/device testing
 and reverse-proxy verification remain required.
+
+The authenticated POST /v1/match endpoint accepts
+{"recording":{"title":"...","artist":"...","album":"...","duration":212},"output":"mp3"}.
+It searches at most 256 immutable approved manifests, requires a unique
+title/artist/duration match and checks album when supplied. Ambiguity returns
+409; incomplete inventory returns 503. A repeated matching submission
+reuses the existing job. GET /v1/health requires the same bearer token and
+reports API readiness, including worker thread and minimum free storage.
+
+## Private hosting on your own computer
+
+For a personal installation, run Docker Compose or the Python service on an
+always-on Mac or Linux computer, and connect the iPhone using Tailscale Serve.
+This avoids public port forwarding and does not require a paid cloud server.
+Both devices must be signed into an appropriately restricted private tailnet.
+
+1. Install Python 3.11+, FFmpeg/FFprobe and the pinned Python dependency, or Docker.
+2. From media-worker/, prepare the approved assets directory. For example,
+   run the local staging helper with a recording you have permission to process:
+
+       python stage_asset.py /path/to/owned-audio.m4a --title "Song" --artist "Artist" --album "Album" --duration 212 --confirm-authorized
+
+   The helper validates duration and publishes an immutable audio/manifest pair.
+   For Docker, make the approved files readable by UID 10001.
+3. Set SHELF_WORKER_TOKEN to a strong random token, keep it in a password manager,
+   and start the local service or Docker Compose. Keep port 8765 bound to loopback.
+4. Install Tailscale on the host and iPhone, then use the private Serve proxy:
+
+       tailscale serve --bg 8765
+
+   Confirm HTTPS and private tailnet access. Do NOT use Tailscale Funnel.
+5. The Serve output gives the actual HTTPS origin; use that origin and the
+   saved bearer token in MP3 Shelf. Enable automatic matching only if desired.
+
+Readiness checks: unauthenticated /v1/health must return 401; with the bearer
+token it must return 200 and {"status":"ready","api":1}. Submit an approved
+fixture, wait for ready, retrieve the artifact, then restart the worker and
+confirm the same job and audio remain available. Confirm the endpoint is not
+reachable outside the tailnet. Keep the host awake when remote work is needed.
+
+Official references: https://tailscale.com/docs/reference/tailscale-cli/serve
+and https://tailscale.com/docs/solutions/host-private-server-docker.
+Render's free web service is unsuitable for this SQLite-based architecture:
+https://render.com/docs/free documents ephemeral local files and idle spin-down.
+A paid or self-hosted persistent instance is needed for durable jobs.
+
+This hosting configuration is not a deployed service. No tailnet credentials,
+host machine or live endpoint were provisioned.

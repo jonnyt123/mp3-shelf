@@ -127,6 +127,14 @@ class ServiceTests(unittest.TestCase):
         self.assertEqual(restarted.status(job["id"])["state"], "failed")
         self.assertEqual(self.call("/v1/jobs/" + job["id"] + "/audio")[0], 409)
 
+    def test_private_readiness(self):
+        self.assertEqual(self.call("/v1/health", authenticated=False)[0], 401)
+        status, body, _ = self.call("/v1/health")
+        self.assertEqual(status, 200)
+        self.assertEqual(json.loads(body), {"status": "ready", "api": 1})
+        self.server.worker_thread = threading.Thread()
+        self.assertEqual(self.call("/v1/health")[0], 503)
+
     def test_approved_recording_discovery(self):
         recording = {k: v for k, v in self.metadata.items() if k != "sha256"}
         body = {"recording": recording, "output": "mp3"}

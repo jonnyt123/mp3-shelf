@@ -278,6 +278,16 @@ class Handler(BaseHTTPRequestHandler):
         if not hmac.compare_digest(self.headers.get("Authorization", "").encode(),
                                    ("Bearer " + self.server.token).encode()):
             raise RequestError(401, "authentication required")
+        if self.path == "/v1/health" and self.command == "GET":
+            thread = getattr(self.server, "worker_thread", None)
+            if thread is not None and not thread.is_alive():
+                raise RequestError(503, "processing worker stopped")
+            with self.server.jobs.db() as conn:
+                conn.execute("SELECT 1").fetchone()
+            if shutil.disk_usage(self.server.jobs.root).free < 2 * MAX_BYTES:
+                raise RequestError(503, "insufficient worker storage")
+            self.reply(200, {"status": "ready", "api": 1})
+            return
         if self.path in ("/v1/jobs", "/v1/match") and self.command == "POST":
             if self.headers.get("Transfer-Encoding") or self.headers.get_content_type() != "application/json":
                 raise RequestError(400, "expected bounded JSON request")
@@ -349,7 +359,7 @@ def serve():
         thread.start()
         server = HTTPServer((os.environ.get("SHELF_WORKER_BIND", "127.0.0.1"),
                              int(os.environ.get("SHELF_WORKER_PORT", "8765"))), Handler)
-        server.token, server.jobs = token, jobs
+        server.token, server.jobs, server.worker_thread = token, jobs, thread
         try:
             server.serve_forever()
         finally:
