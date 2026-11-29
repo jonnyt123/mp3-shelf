@@ -1,0 +1,7 @@
+{
+  "kind": "compose",
+  "lane": "integration",
+  "sourceLane": "playback",
+  "source": "c428310f560985218101219778c1a10cbf2ef598",
+  "message": "Compose recovery-aware Back navigation and regression"
+}
