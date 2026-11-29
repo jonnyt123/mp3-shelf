@@ -342,8 +342,12 @@ final class SpotifyService: NSObject, ObservableObject {
             guard let seconds = Int(trimmed) else { return nil }
             return (0...10).contains(seconds) ? max(1, seconds) : nil
         }
+        // IMF-fixdate is exactly 29 ASCII bytes. Reject oversized or non-ASCII
+        // input before invoking Foundation's date parser.
+        guard trimmed.utf8.count == 29, trimmed.utf8.allSatisfy({ $0 < 128 }) else { return nil }
         let formatter = DateFormatter()
         formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.calendar = Calendar(identifier: .gregorian)
         formatter.timeZone = TimeZone(secondsFromGMT: 0)
         formatter.dateFormat = "EEE, dd MMM yyyy HH:mm:ss 'GMT'"
         // DateFormatter accepts some noncanonical spellings even in strict mode.
