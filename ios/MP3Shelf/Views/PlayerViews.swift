@@ -244,13 +244,10 @@ struct NowPlayingView: View {
     }
 
     var body: some View {
-        // Snapshot the queue once for this render so playback ticks do not
-        // repeatedly rebuild it for the preview and its visibility check.
-        // Now Playing is an overview, not a second full queue editor. Keep
-        // this eager ScrollView bounded even for imported 1,000-song playlists.
-        let upcoming = playback.upcomingTracks
-        let upcomingPreview = Array(upcoming.prefix(5))
-        let hiddenUpcomingCount = max(0, upcoming.count - upcomingPreview.count)
+        // Repeat All can wrap a short queue within one preview. Give each
+        // recording a single identifiable row and keep playback order intact.
+        var seen = Set<UUID>()
+        let upcomingPreview = playback.upcomingTracks.filter { seen.insert($0.id).inserted }
         return NavigationStack {
             Group {
                 if let track = library.song(with: playback.currentTrackID) {
@@ -467,7 +464,7 @@ struct NowPlayingView: View {
                                             Text("Manage playing queue")
                                                 .font(.subheadline.weight(.semibold))
                                                 .foregroundStyle(.white)
-                                            Text("\(upcoming.count) upcoming \(upcoming.count == 1 ? "song" : "songs")")
+                                            Text("View and edit playback order")
                                                 .font(.caption)
                                                 .foregroundStyle(ShelfTheme.subdued)
                                         }
@@ -483,11 +480,8 @@ struct NowPlayingView: View {
                                 }
                                 .buttonStyle(.plain)
                                 .accessibilityLabel("Manage playing queue")
-                                 .accessibilityValue("\(upcoming.count) upcoming \(upcoming.count == 1 ? "song" : "songs")")
-                                 .accessibilityHint(upcoming.isEmpty
-                                     ? "The queue is empty. Open to review playback order"
-                                     : "Open the full queue to play, reorder or remove recordings")
-                                 .accessibilityFocused($queueButtonFocused)
+                                .accessibilityHint("Open the queue to play, reorder or remove recordings")
+                                .accessibilityFocused($queueButtonFocused)
 
                                 if !upcomingPreview.isEmpty {
                                     VStack(alignment: .leading, spacing: 12) {
@@ -495,12 +489,9 @@ struct NowPlayingView: View {
                                                               detail: "YOUR QUEUE")
                                         ForEach(upcomingPreview) { next in
                                             Button {
-                                                // A track can advance while this preview is displayed.
-                                                // Resolve the live queue before changing playback.
-                                                guard let queued = playback.queuedTracks.first(where: { $0.id == next.id }) else {
-                                                    // A preview can become stale when playback advances
-                                                    // before a VoiceOver user activates its button.
-                                                    // Never start a track that is no longer queued.
+                                                // Recheck the preview at activation. Repeat All can show
+                                                // a next-cycle track outside the editable current cycle.
+                                                guard let queued = playback.upcomingTracks.first(where: { $0.id == next.id }) else {
                                                     openQueueAfterPreviewAlert = false
                                                     queueButtonFocused = false
                                                     previewQueueChanged = true
