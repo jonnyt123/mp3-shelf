@@ -183,3 +183,11 @@ quota; approved source assets and SQLite storage are separate. When full,
 jobs remain queued until expiration or explicit deletion frees space.
 SIGTERM and SIGINT stop accepting work and allow active conversions to finish.
 The private HTTP listener remains serial; parallelism is in audio processing.
+
+The native background downloader independently checks final worker responses
+for exact URL, HTTP 200, explicit complete length and AAC/MP3 MIME before
+staging. Background URLSession redirect delegate behavior must still be
+verified on an iPhone; configure the private HTTPS endpoint to serve these
+routes directly without redirects. A permanent bearer is supplied to the
+OS transfer daemon, not written in the app's ticket manifest. This response
+check is not proof that credentials cannot be forwarded by an OS redirect.

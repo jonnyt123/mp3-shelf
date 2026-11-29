@@ -46,6 +46,7 @@ def generated_harness() -> str:
     signatures = [
         "nonisolated private static func allowedDownloadURL(",
         "nonisolated static func stagedFileSurvivesMoveFailure(",
+        "nonisolated static func workerResponseIsComplete(",
         "nonisolated static func safeRedirectRequest("
     ]
     methods = [extract(source, signature) for signature in signatures]

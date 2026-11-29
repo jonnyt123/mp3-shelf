@@ -132,6 +132,7 @@ final class BackgroundAudioDownloader: NSObject, ObservableObject, URLSessionDow
             request = try config.request("/v1/jobs/" + jobID.uuidString.lowercased() + "/audio",
                                          allowsCellular: cellularAllowed(for: playlistID))
             guard request.url == ticket.downloadURL else { throw URLError(.badURL) }
+            request.httpShouldHandleCookies = false
         }
         // Background session is configured to support manual cellular opt-in,
         // but EVERY task defaults to Wi-Fi-only at the request level.
@@ -1175,6 +1176,22 @@ final class BackgroundAudioDownloader: NSObject, ObservableObject, URLSessionDow
         }
     }
 
+    /// Background URLSession may follow redirects without consulting the
+    /// delegate. Independently reject redirected or incomplete worker bytes.
+    nonisolated static func workerResponseIsComplete(originalURL: URL?, responseURL: URL?,
+                                                      status: Int, mimeType: String?, contentRange: String?,
+                                                      expectedBytes: Int64, actualBytes: Int64) -> Bool {
+        guard let originalURL, originalURL == responseURL,
+              originalURL.scheme?.lowercased() == "https",
+              originalURL.path.hasPrefix("/v1/jobs/"),
+              originalURL.path.hasSuffix("/audio"),
+              status == 200, contentRange == nil,
+              ["audio/mpeg", "audio/mp4"].contains(mimeType?.lowercased() ?? ""),
+              actualBytes > 0, actualBytes <= BackgroundTransferProgressPolicy.maxBytes,
+              expectedBytes == actualBytes else { return false }
+        return true
+    }
+
     nonisolated static func safeRedirectRequest(_ redirected: URLRequest,
                                                  original: URLRequest?) -> URLRequest? {
         guard let destination = redirected.url, allowedDownloadURL(destination),
@@ -1254,6 +1271,21 @@ final class BackgroundAudioDownloader: NSObject, ObservableObject, URLSessionDow
                 Task { @MainActor in
                     await self.resolveDownloadCallbackFailure(id) {
                         self.setFailed(id, reason: AudioDownloadDiagnostics.emptyResponse)
+                    }
+                }
+                return
+            }
+            let original = downloadTask.originalRequest
+            let isWorkerResponse = original?.url?.path.hasPrefix("/v1/jobs/") == true ||
+                http.url?.path.hasPrefix("/v1/jobs/") == true ||
+                original?.value(forHTTPHeaderField: "Authorization") != nil
+            if isWorkerResponse && !Self.workerResponseIsComplete(
+                originalURL: original?.url, responseURL: http.url, status: http.statusCode,
+                mimeType: http.mimeType, contentRange: http.value(forHTTPHeaderField: "Content-Range"),
+                expectedBytes: http.expectedContentLength, actualBytes: bytes) {
+                Task { @MainActor in
+                    await self.resolveDownloadCallbackFailure(id) {
+                        self.setFailed(id, reason: "Private worker sent a redirected or incomplete audio response")
                     }
                 }
                 return
