@@ -875,7 +875,7 @@ enum AudioSourceFinderTests {
                 do {
                     _ = try AudioSourceFinder.audiusUniqueCandidate(rows, for: wish)
                     fatalError("FAIL: contradictory Audius rows must not yield a candidate or a healthy miss")
-                } catch {
+                } catch AudioSourceFinder.SourceError.unavailable {
                     verify(true, "conflicting same-ID Audius evidence is retryable regardless of page order")
                 }
             }
@@ -889,7 +889,7 @@ enum AudioSourceFinderTests {
         do {
             _ = try AudioSourceFinder.audiusUniqueCandidate([audiusOK, shiftedAudius], for: wish)
             fatalError("FAIL: different runtimes for the same Audius ID must not be ignored")
-        } catch {
+        } catch AudioSourceFinder.SourceError.unavailable {
             verify(true, "conflicting duration evidence is not hidden by the matching tolerance")
         }
         let distinctAudius = AudioSourceFinder.AudiusTrack(
@@ -898,12 +898,12 @@ enum AudioSourceFinderTests {
             is_stream_gated: false, is_unlisted: false,
             download_conditions: nil, permalink: "https://audius.co/the-artist/other-song",
             license: nil)
-        verify((try? AudioSourceFinder.audiusUniqueCandidate([audiusOK, distinctAudius], for: wish)) == nil,
-               "distinct eligible Audius IDs remain ambiguous")
-        verify((try? AudioSourceFinder.audiusUniqueCandidate([audiusNonDownload], for: wish)) == nil,
-               "a single explicitly denied recording remains ineligible")
-        verify((try? AudioSourceFinder.audiusUniqueCandidate([], for: wish)) == nil,
-               "an empty completed Audius search is a healthy miss")
+        let ambiguousAudius = try AudioSourceFinder.audiusUniqueCandidate([audiusOK, distinctAudius], for: wish)
+        verify(ambiguousAudius == nil, "distinct eligible Audius IDs remain ambiguous")
+        let deniedAudius = try AudioSourceFinder.audiusUniqueCandidate([audiusNonDownload], for: wish)
+        verify(deniedAudius == nil, "a single explicitly denied recording remains ineligible")
+        let emptyAudius = try AudioSourceFinder.audiusUniqueCandidate([], for: wish)
+        verify(emptyAudius == nil, "an empty completed Audius search is a healthy miss")
 
         let firstSource = AudioCatalogMatch(
             downloadURL: URL(string: "https://first.example/song.mp3")!,
