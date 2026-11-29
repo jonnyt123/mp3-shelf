@@ -154,3 +154,14 @@ Data and approved assets remain in ~/Library/Application Support/MP3 Shelf Worke
 The launcher does not install Homebrew, configure Tailscale, change system
 security settings, or expose a public endpoint. macOS may require approval
 to open a downloaded script. Only run trusted repository code.
+
+## Combined Mac release verification
+
+After using the launcher to prepare the Python environment, stop the service
+if desired and double-click `Verify-Worker-and-iOS.command` from a clean Git
+checkout. It runs all Python worker fixtures, the existing native regressions
+and unsigned iOS builds. Optionally pass --smoke from Terminal. Reports and
+separate logs are written below ios/build/local-release/worker-*/.
+The runner checks the exact Git HEAD and rejects dirty or changing checkouts.
+A local PASS is not evidence of signed physical-device acceptance, a hosted
+HTTPS service, or production release. Those checks remain separate.
