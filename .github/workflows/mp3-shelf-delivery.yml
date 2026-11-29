@@ -19,7 +19,7 @@ jobs:
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
-          ref: 813be997ceb845dd22f455bd4220873c29813be0
+          ref: ced3d3f782b53a81d76ecbef7731f01f851e60c6
           persist-credentials: false
       - name: Check the delivery implementation
         run: node --test ios/scripts/scheduled-delivery.test.mjs ios/scripts/delivery-inbox.test.mjs ios/scripts/check-delivery-candidate.test.mjs
@@ -42,7 +42,7 @@ jobs:
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
-          ref: 813be997ceb845dd22f455bd4220873c29813be0
+          ref: ced3d3f782b53a81d76ecbef7731f01f851e60c6
           persist-credentials: false
       - name: Publish the tested bytes to their delivery branch
         env:
