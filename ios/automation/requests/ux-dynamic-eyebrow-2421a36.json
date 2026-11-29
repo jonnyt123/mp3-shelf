@@ -1,0 +1,13 @@
+{
+  "kind": "edit",
+  "lane": "ux",
+  "parent": "2421a36a8bf6bd47af40e28b5700b85fe16d11fc",
+  "message": "Scale shared eyebrow headings with Dynamic Type",
+  "edits": [
+    {
+      "path": "ios/MP3Shelf/Views/MainView.swift",
+      "before": "        Text(title.uppercased())\n            .font(.system(size: 11, weight: .heavy, design: .rounded))",
+      "after": "        Text(title.uppercased())\n            .font(.system(.caption2, design: .rounded, weight: .heavy))"
+    }
+  ]
+}
