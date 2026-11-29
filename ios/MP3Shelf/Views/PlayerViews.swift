@@ -187,7 +187,7 @@ struct NowPlayingView: View {
         // A transport seek can occur while a finger is still dragging the
         // timeline. End that gesture's authority before moving the playhead;
         // otherwise its next binding update can overwrite the button seek.
-        if sliderEditing {
+        if sliderEditing || scrubbingTrackID != nil {
             invalidateActiveScrub()
         } else {
             clearScrub()
