@@ -23,9 +23,10 @@ actor NativeAudioEngine {
         }
     }
 
-    private func recordProviderCompatibilityFailure() throws -> RecordingProviderCompatibilityFailure {
+    private func recordProviderCompatibilityFailure(immediate: Bool = false) throws -> RecordingProviderCompatibilityFailure {
         try Task.checkCancellation()
-        let failure = providerCircuit.recordCompatibilityFailure(at: ProcessInfo.processInfo.systemUptime)
+        let failure = providerCircuit.recordCompatibilityFailure(
+            at: ProcessInfo.processInfo.systemUptime, immediate: immediate)
         if failure == .coolingDown {
             UserDefaults.standard.set(Date().addingTimeInterval(RecordingProviderCircuit.cooldown),
                                       forKey: providerCooldownKey)
@@ -183,7 +184,9 @@ actor NativeAudioEngine {
             }
             throw Failure.extractionFailed(error.rawValue)
         } catch is SignatureSolverError {
-            throw try recordProviderCompatibilityFailure()
+            // Supersedes the playback worker's separate one-minute timer.
+            // All structural outages use the same persisted recovery state.
+            throw try recordProviderCompatibilityFailure(immediate: true)
         }
     }
 

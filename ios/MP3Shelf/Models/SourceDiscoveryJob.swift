@@ -257,8 +257,11 @@ struct RecordingProviderCircuit {
         return uptime >= cooldownUntil
     }
 
-    mutating func recordCompatibilityFailure(at uptime: TimeInterval) -> RecordingProviderCompatibilityFailure {
-        if cooldownUntil != nil ||
+    mutating func recordCompatibilityFailure(at uptime: TimeInterval,
+                                             immediate: Bool = false) -> RecordingProviderCompatibilityFailure {
+        // A typed solver failure is direct compatibility evidence; do not
+        // repeat that expensive operation on another recording to confirm it.
+        if immediate || cooldownUntil != nil ||
             firstFailureAt.map({ uptime - $0 <= Self.failureWindow }) == true {
             cooldownUntil = uptime + Self.cooldown
             firstFailureAt = nil

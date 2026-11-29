@@ -108,6 +108,10 @@ enum SourceDiscoveryJobTests {
     }
 
     private static func verifyProviderCircuit() {
+        var solverCircuit = RecordingProviderCircuit()
+        verifyDiscovery(solverCircuit.recordCompatibilityFailure(at: 100, immediate: true) == .coolingDown &&
+                        !solverCircuit.mayAttempt(at: 399) && solverCircuit.mayAttempt(at: 400),
+                        "typed solver failure opens the shared circuit without a second expensive lookup")
         var circuit = RecordingProviderCircuit()
         verifyDiscovery(circuit.mayAttempt(at: 100), "new provider circuit allows resolution")
         verifyDiscovery(circuit.recordCompatibilityFailure(at: 100) == .suspected &&
