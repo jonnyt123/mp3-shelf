@@ -1,0 +1,23 @@
+{
+  "kind": "edit",
+  "lane": "ux",
+  "parent": "7ba6147c8800bf82a219a3f1f8420598de1b9ba8",
+  "message": "Disable timeline seeking when no recording is selected",
+  "edits": [
+    {
+      "path": "ios/MP3Shelf/Views/PlayerViews.swift",
+      "before": "        playback.duration.isFinite && playback.duration > 0 ? playback.duration : 0",
+      "after": "        guard playback.currentTrackID != nil else { return 0 }\n        return playback.duration.isFinite && playback.duration > 0 ? playback.duration : 0"
+    },
+    {
+      "path": "ios/MP3Shelf/Views/PlayerViews.swift",
+      "before": "                                        : \"Duration unavailable\")",
+      "after": "                                        : \"Seeking unavailable\")"
+    },
+    {
+      "path": "ios/MP3Shelf/Views/PlayerViews.swift",
+      "before": "                                        : \"Seeking is unavailable until the recording duration is known\")",
+      "after": "                                        : \"Seeking requires a current recording with a known duration\")"
+    }
+  ]
+}
