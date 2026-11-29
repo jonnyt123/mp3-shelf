@@ -49,6 +49,8 @@ struct LyricsParserTests {
         expect(invalidTags.map(\.time) == [2, nil], "valid tags still take precedence over invalid tags")
         let tied = LyricsParser.parse("Plain first\n[00:02]Second\n[00:01]First\n[00:02]Translation\nPlain last")
         expect(tied.map(\.text) == ["First", "Second", "Translation", "Plain first", "Plain last"], "equal timestamps and untimed lines retain source order")
+        let colonFractions = LyricsParser.parse("[00:01:25]First\n[00:02:125]Second\n[00:03.5]Third")
+        expect(colonFractions.map(\.time) == [1.25, 2.125, 3.5], "colon fractional timestamps interoperate with dot timestamps")
         print("Lyrics parsing tests passed")
     }
 }

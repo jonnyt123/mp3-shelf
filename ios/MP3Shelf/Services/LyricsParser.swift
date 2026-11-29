@@ -14,7 +14,7 @@ enum LyricsError: LocalizedError {
 /// LRC timestamps [mm:ss.xx] may occur multiple times on one line.
 enum LyricsParser {
     static func parse(_ content: String) -> [LyricLine] {
-        let regex = try! NSRegularExpression(pattern: #"\[(\d{1,3}):(\d{2})(?:\.(\d{1,3}))?\]"#)
+        let regex = try! NSRegularExpression(pattern: #"\[(\d{1,3}):(\d{2})(?:[.:](\d{1,3}))?\]"#)
         let offsetRegex = try! NSRegularExpression(pattern: #"^\s*\[offset:\s*([+-]?[0-9]+)\s*\]\s*$"#,
                                                    options: .caseInsensitive)
         var offsets = Set<Int>()
