@@ -1,4 +1,7 @@
 import json
+import fcntl
+import sqlite3
+import uuid
 import subprocess
 import tempfile
 import unittest
@@ -34,6 +37,33 @@ class StageTests(unittest.TestCase):
         edit_metadata(self.assets, self.root / "data", first, "Corrected", "Artist", "Album", 3)
         self.assertEqual(json.loads((self.assets / (first + ".json")).read_text())["title"], "Corrected")
         self.assertEqual(stage(self.audio, self.assets, "Corrected", "Artist", "Album", 3), first)
+
+    def test_legacy_duplicate_inventory_rejected(self):
+        first = stage(self.audio, self.assets, "Song", "Artist", "Album", 3)
+        second = str(uuid.uuid4())
+        (self.assets / (second + ".audio")).write_bytes(self.audio.read_bytes())
+        (self.assets / (second + ".json")).write_bytes((self.assets / (first + ".json")).read_bytes())
+        with self.assertRaises(ValueError):
+            stage(self.audio, self.assets, "Song", "Artist", "Album", 3)
+
+    def test_edit_refuses_active_worker_and_existing_jobs(self):
+        first = stage(self.audio, self.assets, "Song", "Artist", "Album", 3)
+        data = self.root / "data"
+        data.mkdir()
+        with (data / "worker.lock").open("a") as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            with self.assertRaises(BlockingIOError):
+                edit_metadata(self.assets, data, first, "Corrected", "Artist", "Album", 3)
+        conn = sqlite3.connect(data / "jobs.sqlite3")
+        try:
+            conn.execute("CREATE TABLE jobs(asset TEXT)")
+            conn.execute("INSERT INTO jobs VALUES (?)", (first,))
+            conn.commit()
+        finally:
+            conn.close()
+        with self.assertRaises(ValueError):
+            edit_metadata(self.assets, data, first, "Corrected", "Artist", "Album", 3)
+        self.assertEqual(json.loads((self.assets / (first + ".json")).read_text())["title"], "Song")
 
     def test_batch_reuses_duplicate_and_reports_rejection(self):
         csv_path = self.root / "batch.csv"

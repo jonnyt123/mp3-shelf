@@ -24,6 +24,7 @@ def inventory_lock(assets):
 
 def existing_asset(assets, metadata, excluding=None):
     count = 0
+    duplicate = None
     for manifest in assets.glob("*.json"):
         count += 1
         if count > MAX_ASSETS:
@@ -39,14 +40,15 @@ def existing_asset(assets, metadata, excluding=None):
             if (source.is_symlink() or not source.is_file() or
                     digest(source) != approved["sha256"]):
                 raise ValueError("existing approved audio is damaged")
-            if approved == metadata:
-                return asset
-            raise ValueError("same audio has different approved metadata; edit existing asset")
+            if approved == metadata and duplicate is None:
+                duplicate = asset
+                continue
+            raise ValueError("duplicate or conflicting approved audio; resolve inventory first")
         if matching_recording(metadata, approved) or matching_recording(approved, metadata):
             raise ValueError("another approved asset matches this recording; resolve ambiguity first")
-    if count >= MAX_ASSETS and excluding is None:
+    if duplicate is None and count >= MAX_ASSETS and excluding is None:
         raise ValueError("approved inventory is full")
-    return None
+    return duplicate
 
 
 def stage(source: Path, assets: Path, title: str, artist: str, album: str,
