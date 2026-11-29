@@ -1,0 +1,18 @@
+{
+  "kind": "edit",
+  "lane": "downloads",
+  "parent": "04d85c2223bc14e2161d758f83e8dcf70ca84100",
+  "message": "Preserve raw Spotify metadata Retry-After headers for strict validation",
+  "edits": [
+    {
+      "path": "ios/MP3Shelf/Services/SpotifyService.swift",
+      "before": "let header = response.value(forHTTPHeaderField: \"Retry-After\")?.trimmingCharacters(in: .whitespacesAndNewlines),",
+      "after": "let header = response.value(forHTTPHeaderField: \"Retry-After\"),"
+    },
+    {
+      "path": "ios/Tests/SpotifyRetryAfterPolicyTests.swift",
+      "before": "      source.contains(\"Self.boundedRetryAfter(header, now: Date())\"),",
+      "after": "      source.contains(\"let header = response.value(forHTTPHeaderField: \\\"Retry-After\\\"),\"),\n      source.contains(\"Self.boundedRetryAfter(header, now: Date())\"),"
+    }
+  ]
+}
