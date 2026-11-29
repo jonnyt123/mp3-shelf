@@ -1,0 +1,18 @@
+{
+  "kind": "edit",
+  "lane": "downloads",
+  "parent": "5f0aa1685be62ecf4992d31cac67ad483bc70d1c",
+  "message": "Reject signed Spotify pagination cursor values",
+  "edits": [
+    {
+      "path": "ios/MP3Shelf/Services/SpotifyService.swift",
+      "before": "              let limit = params.first(where: { $0.name == \"limit\" })?.value.flatMap(Int.init),\n              (1...50).contains(limit),\n              let offset = params.first(where: { $0.name == \"offset\" })?.value.flatMap(Int.init),",
+      "after": "              let limitText = params.first(where: { $0.name == \"limit\" })?.value,\n              !limitText.isEmpty, limitText.utf8.allSatisfy({ (48...57).contains($0) }),\n              let limit = Int(limitText),\n              (1...50).contains(limit),\n              let offsetText = params.first(where: { $0.name == \"offset\" })?.value,\n              !offsetText.isEmpty, offsetText.utf8.allSatisfy({ (48...57).contains($0) }),\n              let offset = Int(offsetText),"
+    },
+    {
+      "path": "ios/Tests/SpotifyRefreshTests.swift",
+      "before": "        print(\"PASS: pagination preserves the exact encoded endpoint\")",
+      "after": "        for cursor in [\"?limit=%2B50&offset=50\", \"?limit=50&offset=%2B50\"] {\n            do {\n                _ = try PlaylistHarness.safeNext(cursor, for: current, returnedItems: 0)\n                preconditionFailure(\"Signed pagination cursor accepted\")\n            } catch {}\n        }\n        let padded = try PlaylistHarness.safeNext(\"?limit=050&offset=050\", for: current, returnedItems: 0)\n        precondition(padded != nil, \"Unsigned padded cursor rejected\")\n        print(\"PASS: pagination preserves the exact encoded endpoint\")"
+    }
+  ]
+}
