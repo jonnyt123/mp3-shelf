@@ -311,7 +311,7 @@ final class SpotifyService: NSObject, ObservableObject {
                     durationSeconds: duration, artistNames: artists))
             }
             next = try Self.safeNext(page.next, for: url, returnedItems: page.rawItemCount)
-            if wishes.count > 20000 { throw SpotifyError.api("The playlist contains too many tracks.") }
+            if wishes.count + unavailableCount > 20000 { throw SpotifyError.api("The playlist contains too many tracks.") }
         }
         try Task.checkCancellation()
         guard generation == authorizationGeneration, token != nil else { throw SpotifyError.notConnected }
