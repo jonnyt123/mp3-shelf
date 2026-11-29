@@ -335,7 +335,8 @@ final class SpotifyService: NSObject, ObservableObject {
     // both forms bounded so malformed or distant dates cannot stall imports.
     // A date already elapsed gets the same one-second minimum as a zero delta.
     nonisolated static func boundedRetryAfter(_ value: String, now: Date) -> Int? {
-        let trimmed = value.trimmingCharacters(in: .whitespacesAndNewlines)
+        // HTTP optional whitespace is SP / HTAB, not arbitrary Unicode or line breaks.
+        let trimmed = value.trimmingCharacters(in: CharacterSet(charactersIn: " \t"))
         // HTTP delta-seconds is one or more ASCII digits, not a signed integer.
         if !trimmed.isEmpty, trimmed.utf8.allSatisfy({ (48...57).contains($0) }) {
             guard let seconds = Int(trimmed) else { return nil }
