@@ -1,0 +1,18 @@
+{
+  "kind": "edit",
+  "lane": "downloads",
+  "parent": "4f4f940422baa92e54123ffeca2e595a3cb85878",
+  "message": "Reject malformed previous Spotify pagination offsets instead of silently resetting to zero",
+  "edits": [
+    {
+      "path": "ios/MP3Shelf/Services/SpotifyService.swift",
+      "before": "              let previousOffset = previous.queryItems?.first(where: { $0.name == \"offset\" })?.value.flatMap(Int.init) ?? Optional(0),",
+      "after": "              let previousOffset = previous.queryItems?.first(where: { $0.name == \"offset\" }).map({ item in\n                  item.value.flatMap { value in\n                      !value.isEmpty && value.utf8.allSatisfy({ (48...57).contains($0) }) ? Int(value) : nil\n                  } ?? -1\n              }) ?? Optional(0),"
+    },
+    {
+      "path": "ios/Tests/SpotifyRefreshTests.swift",
+      "before": "        print(\"PASS: pagination preserves the exact encoded endpoint\")",
+      "after": "        let implicitOffset = URL(string: \"https://api.spotify.com/v1/me/playlists?limit=50\")!\n        let implicitNext = try PlaylistHarness.safeNext(\"?limit=50&offset=50\", for: implicitOffset, returnedItems: 0)\n        precondition(implicitNext != nil, \"Missing initial offset must default to zero\")\n        for invalid in [\"bad\", \"\", \"%2B0\", \"999999999999999999999999\"] {\n            let malformed = URL(string: \"https://api.spotify.com/v1/me/playlists?limit=50&offset=\" + invalid)!\n            do {\n                _ = try PlaylistHarness.safeNext(\"?limit=50&offset=50\", for: malformed, returnedItems: 0)\n                preconditionFailure(\"Malformed previous offset treated as zero\")\n            } catch {}\n        }\n        print(\"PASS: pagination preserves the exact encoded endpoint and validates previous offsets\")"
+    }
+  ]
+}
