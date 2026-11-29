@@ -82,6 +82,7 @@ struct PlaybackOrder {
         queueIDs.removeAll { !available.contains($0) && $0 != anchor }
         remainingShuffle.removeAll { !available.contains($0) }
         playHistory.removeAll { !available.contains($0) }
+        nextCycleOrder.removeAll { !available.contains($0) }
         // The removed current song may have been the final item in a shuffle
         // cycle. An empty pending cycle must not strand surviving recordings:
         // rebuild from the available library, excluding the deleted anchor.
@@ -220,6 +221,7 @@ struct PlaybackOrder {
         queueIDs.remove(at: index)
         remainingShuffle.removeAll { $0 == id }
         playHistory.removeAll { $0 == id }
+        nextCycleOrder.removeAll { $0 == id }
         if unavailableAnchor == currentID && queueIDs.count == 1 {
             queueIDs.removeAll()
             unavailableAnchor = nil

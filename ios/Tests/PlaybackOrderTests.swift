@@ -226,6 +226,26 @@ struct PlaybackOrderTests {
         }
         assert(order.next(automatic: true, loop: .off) == nil)
 
+        // Removing and explicitly re-adding a recording must not duplicate it in the next cycle.
+        for removeFromCatalog in [false, true] {
+            order.reset(queue: songs, current: songs[0], shuffled: true)
+            if removeFromCatalog {
+                order.retainAvailable(Set(songs.filter { $0 != songs[1] }))
+            } else {
+                assert(order.removeUpcoming(songs[1]))
+            }
+            order.select(songs[1])
+            while order.next(automatic: true, loop: .off) != nil {}
+            let nextCycle = order.upcomingIDs(limit: 20, loop: .all)
+            assert(nextCycle.count == songs.count - 1)
+            assert(Set(nextCycle).count == nextCycle.count)
+            assert(!nextCycle.contains(order.currentID!))
+            for expected in nextCycle {
+                assert(order.next(automatic: true, loop: .all) == expected)
+            }
+            assert(order.next(automatic: true, loop: .off) == nil)
+        }
+
         print("PASS PlaybackOrder: shuffle exhaustion, previews, history, repeat, manual controls, pruning, single-song")
     }
 }
