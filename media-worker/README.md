@@ -191,3 +191,15 @@ verified on an iPhone; configure the private HTTPS endpoint to serve these
 routes directly without redirects. A permanent bearer is supplied to the
 OS transfer daemon, not written in the app's ticket manifest. This response
 check is not proof that credentials cannot be forwarded by an OS redirect.
+
+## Reproducible local processing benchmark
+
+From media-worker/ with the prepared Python environment, run:
+
+    python benchmark_worker.py --count 8 --duration 30
+
+The benchmark generates synthetic AAC, converts eight separate MP3 outputs,
+checks and tags each through the real processor, then repeats with two
+threads. It reports wall time and files per second. No network or real music
+is involved. This measures processor throughput, not HTTP queue throughput,
+end-to-end playlist discovery, or native background playback.

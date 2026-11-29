@@ -10,7 +10,7 @@ import threading
 import tkinter as tk
 from pathlib import Path
 from tkinter import filedialog, messagebox, ttk
-from urllib.request import Request, build_opener, ProxyHandler
+from contextlib import closing
 
 from stage_asset import stage
 
@@ -39,7 +39,7 @@ def load_token(path):
 def snapshot(database):
     if not database.is_file():
         return []
-    with sqlite3.connect(database.as_uri() + "?mode=ro", uri=True, timeout=0.2) as conn:
+    with closing(sqlite3.connect(database.as_uri() + "?mode=ro", uri=True, timeout=0.2)) as conn:
         return [(row[0], json.loads(row[1]), row[2], row[3]) for row in conn.execute(
             "SELECT id,metadata,state,output FROM jobs ORDER BY created DESC LIMIT 512")]
 
