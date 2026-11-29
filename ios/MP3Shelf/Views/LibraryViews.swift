@@ -1876,17 +1876,20 @@ struct LibraryView: View {
                               selected: Bool, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             HStack(spacing: 7) {
-                if let symbol { Image(systemName: symbol) }
+                if let symbol { Image(systemName: symbol).accessibilityHidden(true) }
                 Text(label)
+                    .fixedSize(horizontal: false, vertical: true)
             }
             .font(.system(.subheadline, design: .rounded, weight: .semibold))
             .foregroundStyle(selected ? ShelfTheme.background : .white.opacity(0.82))
             .padding(.horizontal, 18)
-            .frame(minHeight: 44)
+            .padding(.vertical, 8)
+            .frame(minWidth: 44, minHeight: 44)
             .background(selected ? ShelfTheme.accent : ShelfTheme.elevated,
                         in: Capsule())
             .overlay(Capsule().strokeBorder(
                 selected ? ShelfTheme.accent : ShelfTheme.border, lineWidth: 1))
+            .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .accessibilityAddTraits(selected ? .isSelected : [])
