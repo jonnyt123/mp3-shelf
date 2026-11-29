@@ -1276,7 +1276,8 @@ struct PlaylistDetailView: View {
                                     Label(issue, systemImage: "exclamationmark.circle")
                                         .font(.caption).foregroundStyle(ShelfTheme.subdued)
                                 }
-                                if let retryAt = job.nextLookupAt, !job.isPaused {
+                                ProviderRecoveryStatusView(job: job)
+                                if job.providerRetryAt == nil, let retryAt = job.nextLookupAt, !job.isPaused {
                                     Text("Automatic retry: \(retryAt.formatted(date: .omitted, time: .shortened))")
                                         .font(.caption).foregroundStyle(ShelfTheme.subdued)
                                 }
@@ -1285,7 +1286,13 @@ struct PlaylistDetailView: View {
                                         library.resumeSourceDiscovery(for: playlistID)
                                     }
                                     .frame(minHeight: 44)
-                                    .accessibilityHint("Continue searching for missing songs")
+                                    .accessibilityHint("Continue searching for missing songs when any provider cooldown ends")
+                                } else if job.providerRetryAt != nil {
+                                    Button("Pause automatic recovery", role: .cancel) {
+                                        library.pauseSourceDiscovery(for: playlistID)
+                                    }
+                                    .frame(minHeight: 44)
+                                    .accessibilityHint("Keep pending songs without cancelling existing transfers")
                                 } else if (library.isOnWiFi ||
                                             (library.isOnCellular &&
                                              library.cellularApproved(for: playlistID))) &&
@@ -1323,9 +1330,11 @@ struct PlaylistDetailView: View {
                                 .frame(minHeight: 44)
                                 .accessibilityHint("Stops searching for new audio sources without cancelling downloads already queued")
                             } else {
-                                Text(progress.wasCancelled ? "Source discovery stopped." :
+                                Text(library.discoveryJob(for: playlistID)?.isPaused == true
+                                     ? "Source discovery paused. Resume when ready."
+                                     : progress.wasCancelled ? "Source discovery stopped." :
                                      library.discoveryJob(for: playlistID)?.nextLookupAt != nil
-                                     ? "Source lookup will retry automatically. No tap needed."
+                                     ? "Source lookup will retry automatically when permitted."
                                      : "Source lookup finished. Background downloads may still be running.")
                                     .font(.caption).foregroundStyle(ShelfTheme.subdued)
                                 if jobHasNoMatches {

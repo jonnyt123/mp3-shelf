@@ -1,5 +1,46 @@
 import SwiftUI
 
+/// Shared recovery presentation for playlist detail and Download Manager.
+/// The timeline updates only the visible countdown; it never starts network work.
+struct ProviderRecoveryStatusView: View {
+    let job: SourceDiscoveryJob
+
+    var body: some View {
+        if !job.isComplete, let deadline = job.providerRetryAt {
+            TimelineView(.periodic(from: .now, by: 1)) { context in
+                let remaining = Int(ceil(max(0, min(RecordingProviderCircuit.cooldown,
+                                                    deadline.timeIntervalSince(context.date)))))
+                VStack(alignment: .leading, spacing: 4) {
+                    Label(job.isPaused ? "Provider recovery paused" : "Provider recovery",
+                          systemImage: job.isPaused ? "pause.circle" : "clock.arrow.circlepath")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(ShelfTheme.accent)
+                    if remaining > 0 {
+                        Text("Cooldown: \(remaining / 60)m \(remaining % 60)s remaining")
+                            .font(.caption.monospacedDigit())
+                            .accessibilityLabel("Provider cooldown")
+                            .accessibilityValue("\(remaining / 60) minutes, \(remaining % 60) seconds remaining")
+                    } else {
+                        Text(job.isPaused ? "Ready to resume manually" :
+                             "Cooldown ended; waiting for a permitted connection and transfer capacity.")
+                            .font(.caption)
+                    }
+                    if !job.isPaused {
+                        Text("Automatic recovery \(job.providerRecoveryCount ?? 0) of \(SourceDiscoveryJob.maxAutomaticProviderRecoveries)")
+                            .font(.caption)
+                    }
+                    Text(job.isPaused ? "Your remaining songs and queued downloads are preserved. Resume to schedule another attempt." :
+                         "Your remaining songs are preserved. Search resumes automatically when permitted.")
+                        .font(.caption)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                .foregroundStyle(ShelfTheme.subdued)
+                .accessibilityElement(children: .contain)
+            }
+        }
+    }
+}
+
 struct DownloadManagerView: View {
     private enum TransferFilter: String, CaseIterable, Identifiable {
         case all = "All"
@@ -120,7 +161,8 @@ struct DownloadManagerView: View {
                                                 .font(.caption).foregroundStyle(ShelfTheme.subdued)
                                         }
                                         if !job.isComplete {
-                                            if !job.isPaused, let retry = job.nextLookupAt {
+                                            ProviderRecoveryStatusView(job: job)
+                                            if job.providerRetryAt == nil, !job.isPaused, let retry = job.nextLookupAt {
                                                 Text("Search retry scheduled: \(retry.formatted(date: .omitted, time: .shortened))")
                                                     .font(.caption).foregroundStyle(ShelfTheme.subdued)
                                             }
