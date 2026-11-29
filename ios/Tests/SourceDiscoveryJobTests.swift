@@ -211,8 +211,37 @@ enum SourceDiscoveryJobTests {
                         old.nextIndex == 1, "legacy checkpoints decode without provider recovery fields")
     }
 
+    private static func verifyPrivateWorkerPolling() throws {
+        let now = Date(timeIntervalSince1970: 1_700_000_000)
+        let first = PlaylistWish(title: "First", artist: "Artist", album: "", spotifyURL: nil, durationSeconds: 180)
+        let second = PlaylistWish(title: "Second", artist: "Artist", album: "", spotifyURL: nil, durationSeconds: 181)
+        var job = SourceDiscoveryJob(playlistID: UUID(), wishes: [first, second])
+        verifyDiscovery(job.deferPrivateWorkerPoll(at: now), "worker pending schedules a per-song retry")
+        verifyDiscovery(job.nextIndex == 0 && job.transientFailureCount == nil && job.nextLookupAt == nil,
+                        "pending worker job does not consume general retry budget or block a ready song")
+        job = try JSONDecoder().decode(SourceDiscoveryJob.self, from: JSONEncoder().encode(job))
+        verifyDiscovery(job.prepareLookup(at: now) && job.currentWish?.id == second.id,
+                        "ready song overtakes persisted pending worker job")
+        job.record(.queued)
+        verifyDiscovery(!job.prepareLookup(at: now) &&
+                        job.nextLookupAt == now.addingTimeInterval(30),
+                        "pending worker job waits for its own deadline")
+        verifyDiscovery(job.prepareLookup(at: now.addingTimeInterval(30)) &&
+                        job.currentWish?.id == first.id, "worker wish resumes after deadline")
+        for attempt in 1..<SourceDiscoveryJob.maxPrivateWorkerPolls {
+            verifyDiscovery(job.deferPrivateWorkerPoll(at: now.addingTimeInterval(Double(attempt) * 30)),
+                            "worker polling is bounded independently")
+        }
+        verifyDiscovery(!job.deferPrivateWorkerPoll(at: now.addingTimeInterval(600)),
+                        "exhausted worker polling returns to fallback path")
+        job.record(.queued)
+        verifyDiscovery(job.isComplete && job.privateWorkerPollCounts == nil,
+                        "finished worker wish clears polling checkpoint")
+    }
+
     @MainActor static func main() async throws {
         verifyProviderCircuit()
+        try verifyPrivateWorkerPolling()
         try verifyPersistentProviderRecovery()
         try await verifyRecordingStreamFallbacks()
         verifyDiscovery(AudioDownloadDiagnostics.maySearchForAnotherSource(

@@ -323,7 +323,7 @@ struct PrivateWorkerConfiguration: Codable, Equatable {
     }
 }
 
-enum PrivateWorkerLookupError: LocalizedError, SourceLookupRetryableError {
+enum PrivateWorkerLookupError: LocalizedError, SourceLookupRetryableError, Equatable {
     case pending, capacity
     var shouldRetrySourceLookup: Bool { true }
     var errorDescription: String? {

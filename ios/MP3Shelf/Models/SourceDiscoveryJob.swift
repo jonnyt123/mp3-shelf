@@ -539,6 +539,11 @@ struct SourceDiscoveryJob: Codable, Equatable, Identifiable {
     // Provider-wide recovery is independent of per-song network retries.
     var providerRetryAt: Date? = nil
     var providerRecoveryCount: Int? = nil
+    // Per-wish worker polls do not consume the network retry budget or block
+    // other recordings while the server is processing an earlier song.
+    var privateWorkerPollCounts: [String: Int]? = nil
+    static let maxPrivateWorkerPolls = 20
+    static let privateWorkerPollDelay: TimeInterval = 30
     static let maxAutomaticProviderRecoveries = 3
 
     private var combinedRetryAt: Date? {
@@ -549,7 +554,10 @@ struct SourceDiscoveryJob: Codable, Equatable, Identifiable {
     /// A manual pause remains authoritative; a user retry cannot bypass the
     /// persisted cooldown or spend additional web-search credits.
     mutating func resumeAfterUserRequest() {
-        if isPaused { providerRecoveryCount = nil }
+        if isPaused {
+            providerRecoveryCount = nil
+            privateWorkerPollCounts = nil
+        }
         isPaused = false
         lastError = nil
         nextRetryAt = nil
@@ -568,6 +576,21 @@ struct SourceDiscoveryJob: Codable, Equatable, Identifiable {
             providerRecoveryCount = count + 1
             lastError = RecordingProviderCompatibilityFailure.coolingDown.localizedDescription
         }
+    }
+
+    @discardableResult
+    mutating func deferPrivateWorkerPoll(at date: Date = .now) -> Bool {
+        guard !isPaused, let wish = currentWish, combinedRetryAt == nil,
+              transientFailureCount == nil else { return false }
+        let key = wish.id.uuidString
+        let count = max(0, privateWorkerPollCounts?[key] ?? 0)
+        guard count < Self.maxPrivateWorkerPolls else { return false }
+        if privateWorkerPollCounts == nil { privateWorkerPollCounts = [:] }
+        privateWorkerPollCounts?[key] = count + 1
+        if sourceRecoveryNotBefore == nil { sourceRecoveryNotBefore = [:] }
+        sourceRecoveryNotBefore?[key] = date.addingTimeInterval(Self.privateWorkerPollDelay)
+        lastError = "Private worker is processing an approved recording. Other ready songs can continue."
+        return true
     }
 
     static let maxAutomaticWebSearches = 20
@@ -662,12 +685,20 @@ struct SourceDiscoveryJob: Codable, Equatable, Identifiable {
             let clamped = min(max(0, count), Self.maxAutomaticProviderRecoveries)
             if count != clamped { providerRecoveryCount = clamped; changed = true }
         }
+        if let counts = privateWorkerPollCounts {
+            let known = Set(wishes.dropFirst(validIndex).map { $0.id.uuidString })
+            let repaired = counts.filter { known.contains($0.key) }
+                .mapValues { min(max(0, $0), Self.maxPrivateWorkerPolls) }
+            if repaired != counts { privateWorkerPollCounts = repaired; changed = true }
+        }
         if isComplete && (nextRetryAt != nil || transientFailureCount != nil ||
-                          providerRetryAt != nil || providerRecoveryCount != nil) {
+                          providerRetryAt != nil || providerRecoveryCount != nil ||
+                          privateWorkerPollCounts != nil) {
             nextRetryAt = nil
             transientFailureCount = nil
             providerRetryAt = nil
             providerRecoveryCount = nil
+            privateWorkerPollCounts = nil
             changed = true
         }
         return changed
@@ -750,6 +781,9 @@ struct SourceDiscoveryJob: Codable, Equatable, Identifiable {
                 recordingCandidates?.removeValue(forKey: key)
                 webSources?.removeValue(forKey: key)
                 lookupDetails?.removeValue(forKey: key)
+                if privateWorkerPollCounts?.removeValue(forKey: key) != nil {
+                    sourceRecoveryNotBefore?.removeValue(forKey: key)
+                }
                 if index < nextIndex { correctedProcessed.append(index) }
             }
             wishes[index] = latest
@@ -818,6 +852,8 @@ struct SourceDiscoveryJob: Codable, Equatable, Identifiable {
         }
         outcomes = updated
         sourceRecoveryNotBefore?.removeValue(forKey: wishes[nextIndex].id.uuidString)
+        privateWorkerPollCounts?.removeValue(forKey: wishes[nextIndex].id.uuidString)
+        if privateWorkerPollCounts?.isEmpty == true { privateWorkerPollCounts = nil }
         nextIndex += 1
         lastError = nil
         transientFailureCount = nil

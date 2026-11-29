@@ -1502,7 +1502,25 @@ final class MusicLibrary: ObservableObject {
                                 }
                             }
                         } catch is CancellationError { throw CancellationError() }
-                        catch let error as NSError where error.domain == BackgroundTicketManifestPolicy.writeFailureDomain {
+                        catch let failure as PrivateWorkerLookupError where failure == .pending {
+                            try Task.checkCancellation()
+                            guard job.isCurrent(in: discoveryJobs, at: index),
+                                  hasCurrentSourceRequest(wish, for: playlistID),
+                                  networkAllowsDiscovery(for: playlistID),
+                                  (!backgroundWiFiOnly || isOnWiFi),
+                                  PrivateWorkerConfiguration.load() == config else { break }
+                            if job.deferPrivateWorkerPoll() {
+                                ownedDetails.append("Private worker: processing; retry without blocking other songs")
+                                job.saveLookupDetails(ownedDetails, for: wish.id)
+                                discoveryJobs[index] = job
+                                persistDiscovery()
+                                processedThisPass += 1
+                                continue
+                            }
+                            // Bounded worker polling exhausted or an existing
+                            // retry is active. Retain the normal fallback path.
+                            recordingFailure = failure
+                        } catch let error as NSError where error.domain == BackgroundTicketManifestPolicy.writeFailureDomain {
                             throw error
                         } catch {
                             try Task.checkCancellation()
