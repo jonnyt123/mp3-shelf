@@ -223,6 +223,18 @@ __METHOD__
                 preconditionFailure("Ambiguous previous pagination cursor accepted")
             } catch {}
         }
+        for origin in ["http://api.spotify.com", "https://example.com", "https://user@api.spotify.com", "https://api.spotify.com:444"] {
+            let invalidPrevious = URL(string: origin + "/v1/me/playlists?limit=50&offset=0")!
+            do {
+                _ = try PlaylistHarness.safeNext("https://api.spotify.com/v1/me/playlists?limit=50&offset=50", for: invalidPrevious, returnedItems: 0)
+                preconditionFailure("Invalid previous origin accepted")
+            } catch {}
+        }
+        let fragmentPrevious = URL(string: "https://api.spotify.com/v1/me/playlists?limit=50&offset=0#fragment")!
+        do {
+            _ = try PlaylistHarness.safeNext("https://api.spotify.com/v1/me/playlists?limit=50&offset=50", for: fragmentPrevious, returnedItems: 0)
+            preconditionFailure("Previous fragment accepted")
+        } catch {}
         let paddedPrevious = URL(string: "https://api.spotify.com/v1/me/playlists?limit=050&offset=000")!
         let paddedPreviousNext = try PlaylistHarness.safeNext("?limit=50&offset=50", for: paddedPrevious, returnedItems: 0)
         precondition(paddedPreviousNext != nil, "Valid padded previous cursor rejected")
