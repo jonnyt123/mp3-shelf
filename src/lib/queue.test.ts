@@ -4,5 +4,7 @@ describe("play queue",()=>{const ids=["a","b","c"];
  it("moves forward and stops at the end",()=>{expect(nextTrackId(ids,"a",{shuffle:false,repeat:"off"})).toBe("b");expect(nextTrackId(ids,"c",{shuffle:false,repeat:"off"})).toBeNull()});
  it("repeats one track or the full queue",()=>{expect(nextTrackId(ids,"b",{shuffle:false,repeat:"one"})).toBe("b");expect(nextTrackId(ids,"c",{shuffle:false,repeat:"all"})).toBe("a")});
  it("shuffles without immediately repeating",()=>{expect(nextTrackId(ids,"b",{shuffle:true,repeat:"off",random:()=>0})).toBe("a")});
+ it("allows manual next while repeat-one is enabled",()=>{expect(nextTrackId(ids,"b",{shuffle:false,repeat:"one",reason:"manual"})).toBe("c");expect(nextTrackId(ids,"c",{shuffle:false,repeat:"one",reason:"manual"})).toBeNull();expect(nextTrackId(ids,"b",{shuffle:true,repeat:"one",reason:"manual",random:()=>0})).toBe("a");expect(nextTrackId(ids,"b",{shuffle:false,repeat:"one",reason:"ended"})).toBe("b")});
+ it("selects the sole shuffled track when the current track is outside the queue",()=>{expect(nextTrackId(["a"],"b",{shuffle:true,repeat:"off"})).toBe("a");expect(nextTrackId(["a"],"a",{shuffle:true,repeat:"off"})).toBeNull();expect(nextTrackId(["a"],"a",{shuffle:true,repeat:"all"})).toBe("a")});
  it("moves backward",()=>{expect(previousTrackId(ids,"c")).toBe("b");expect(previousTrackId(ids,"a")).toBeNull()});
 });
