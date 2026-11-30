@@ -89,7 +89,7 @@ enum RecordingMatcher {
         case ShelfMatchWrongArtist: reason = "Different artist or missing artist credit"
         case ShelfMatchWrongTitle: reason = "Different song title"
         case ShelfMatchWrongVersion: reason = "Live, remix, cover or edit does not match"
-        case ShelfMatchWrongDuration: reason = "Recording length differs by more than four seconds"
+        case ShelfMatchWrongDuration: reason = "Recording length differs from the requested duration (maximum two seconds)"
         case ShelfMatchUnknownDuration: reason = "Length is missing; review required"
         case ShelfMatchSimilarTitle: reason = "Similar title; review required"
         case ShelfMatchLiveStream: reason = "Ongoing livestream"

@@ -12,7 +12,7 @@ MP3 Shelf — local native verification without GitHub Actions
   bash ios/scripts/verify-local-release.sh --builds-only
   bash ios/scripts/verify-local-release.sh --smoke
 
-Default: all ten Swift regression suites, the C matching core, unsigned simulator Debug,
+Default: all twelve Swift regression suites, downloader policy fixtures, the C matching core, unsigned simulator Debug,
 simulator Release and physical-iPhone arm64 Release builds.
 --tests-only: run Swift regressions (codec tests require macOS AVFoundation).
 --builds-only: compile all three native configurations, skip Swift suites.
@@ -23,6 +23,9 @@ simulator Release and physical-iPhone arm64 Release builds.
 Latest report: ios/build/local-release/QA_RECORD.md (Git-ignored).
 Each invocation keeps its logs under ios/build/local-release/runs/.
 Requires full Xcode on macOS for builds/smoke. No signing or CI minutes.
+If Command Line Tools are selected, the runner can use the standard
+/Applications/Xcode.app for this process only. Set DEVELOPER_DIR explicitly
+to use a different Xcode installation; no sudo or global selection changes.
 HELP
 }
 
@@ -48,7 +51,6 @@ fi
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd -P)"
 OUT="$ROOT/ios/build/local-release"
-DERIVED="$OUT/DerivedData"
 mkdir -p "$OUT"
 cd "$ROOT"
 
@@ -78,8 +80,12 @@ fi
 STARTED="$(date -u '+%Y-%m-%dT%H:%M:%SZ')"
 RUN_OUT="$OUT/runs/$(date -u '+%Y%m%dT%H%M%SZ')-$$"
 mkdir -p "$RUN_OUT"
+# Keep each build's products independent of other candidate verification.
+DERIVED="$RUN_OUT/DerivedData"
 COMPLETED_STEPS=()
 FAILURE_REASON=""
+XCODE_SELECTION="not required or not checked"
+SOURCE_STABILITY="not verified"
 on_exit() {
   local status=$?
   {
@@ -90,12 +96,14 @@ on_exit() {
     echo "- Source provenance: $SOURCE_PROVENANCE"
     echo "- Current run logs: $RUN_OUT"
     echo "- Uncommitted changes: $DIRTY"
+    echo "- Source stability: $SOURCE_STABILITY"
     echo "- Mode: $MODE"
     echo "- Simulator smoke requested: $SMOKE"
     echo "- Overall execution: $([[ $status -eq 0 ]] && echo PASS || echo FAIL)"
     echo "- Exit status: $status"
     echo "- Failure reason: ${FAILURE_REASON:-none}"
     echo "- Completed checks: ${COMPLETED_STEPS[*]:-none}"
+    echo "- Xcode selection: $XCODE_SELECTION"
     echo "- Apple signing / physical iPhone acceptance: NOT TESTED"
     echo "- GitHub Actions used: NO"
     echo
@@ -120,9 +128,22 @@ if [[ "$MODE" != tests ]]; then
     echo "ERROR: $FAILURE_REASON." >&2
     exit 2
   fi
-  if ! xcodebuild -version > "$RUN_OUT/xcode-version.txt" 2>&1; then
+  if xcodebuild -version > "$RUN_OUT/xcode-version.txt" 2>&1; then
+    XCODE_SELECTION="${DEVELOPER_DIR:-system selection}"
+  elif [[ -z "${DEVELOPER_DIR:-}" && -d /Applications/Xcode.app/Contents/Developer ]]; then
+    # Avoid sudo and avoid changing the developer directory for other apps.
+    cp "$RUN_OUT/xcode-version.txt" "$RUN_OUT/xcode-original-selection.log"
+    export DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer
+    if xcodebuild -version > "$RUN_OUT/xcode-version.txt" 2>&1; then
+      XCODE_SELECTION="$DEVELOPER_DIR (process-local fallback)"
+    else
+      FAILURE_REASON="Full Xcode is not selected or cannot run"
+      echo "ERROR: $FAILURE_REASON; see xcode-version.txt." >&2
+      exit 2
+    fi
+  else
     FAILURE_REASON="Full Xcode is not selected or cannot run"
-    echo "ERROR: $FAILURE_REASON." >&2
+    echo "ERROR: $FAILURE_REASON; select a valid DEVELOPER_DIR." >&2
     exit 2
   fi
 fi
@@ -279,4 +300,19 @@ sys.exit(1)
   echo "Screenshots captured; visual/accessibility review is still required."
 fi
 
-echo "Local checks finished; report: $OUT/QA_RECORD.md"
+# Standalone invocations are frequently used as release evidence too.
+# A dirty or archive checkout can be useful for diagnosis, but it is not
+# an authenticated exact-commit release check.
+if [[ "$GIT_TOP" == "$ROOT" && "$COMMIT" != unknown && "$DIRTY" == no ]]; then
+  if [[ "$(git rev-parse --verify HEAD 2>/dev/null || true)" != "$COMMIT" ||
+        -n "$(git status --porcelain --untracked-files=normal)" ]]; then
+    SOURCE_STABILITY="changed during verification"
+    FAILURE_REASON="Repository changed during verification; evidence invalid"
+    exit 4
+  fi
+  SOURCE_STABILITY="clean commit unchanged"
+else
+  SOURCE_STABILITY="diagnostic only (dirty, archive or unidentified source)"
+fi
+
+echo "Local checks finished; report: $RUN_OUT/QA_RECORD.md"

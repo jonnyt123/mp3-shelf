@@ -20,6 +20,19 @@ func checkMatch(_ condition: @autoclosure () -> Bool, _ message: String) {
             uploader: "The Artist", durationSeconds: 212)
         checkMatch(RecordingMatcher.assess(remaster, for: wish).decision == .rejected,
                    "remaster annotation remains recording identity rather than presentation noise")
+        for seconds in [210.0, 214.0] {
+            let boundary = RecordingCandidate(id: topic.id, title: "The Song", uploader: "The Artist", durationSeconds: seconds)
+            checkMatch(RecordingMatcher.assess(boundary, for: wish).decision == .automatic,
+                       "recording exactly two seconds from requested runtime is eligible")
+        }
+        for seconds in [209.99, 214.01] {
+            let outside = RecordingCandidate(id: topic.id, title: "The Song", uploader: "The Artist", durationSeconds: seconds)
+            checkMatch(RecordingMatcher.assess(outside, for: wish).decision == .rejected,
+                       "recording beyond the two-second limit is rejected")
+        }
+        checkMatch(!RecordingDurationPolicy.agrees(measured: .nan, expected: 212) &&
+                   !RecordingDurationPolicy.agrees(measured: 212, expected: .infinity),
+                   "invalid decoded runtime cannot pass final publication gate")
         let cover = RecordingCandidate(id: "lmnopqrstuv", title: "The Artist - The Song (Cover)", uploader: "Someone Else", durationSeconds: 212)
         checkMatch(RecordingMatcher.assess(cover, for: wish).decision == .rejected, "a matching title and duration cannot admit a cover")
         let clip = RecordingCandidate(id: "lmnopqrstuv", title: "The Song", uploader: "The Artist", durationSeconds: 30)

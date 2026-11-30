@@ -249,22 +249,28 @@ final class MusicLibrary: ObservableObject {
             do {
                 let record = try LocalAudioRecoveryRecord.read(journal, in: musicDirectory)
                 let candidate = record.track
-                // The old catalog may already contain this recording: a crash
-                // after its atomic write must not duplicate it on relaunch.
-                if let existing = tracks.first(where: { $0.id == candidate.id }) {
-                    guard existing.fileName == candidate.fileName else { continue }
-                    try? manager.removeItem(at: journal)
-                    continue
-                }
-                guard !LocalLibraryFileSafety.isReferenced(
-                    candidate.fileName, by: tracks.map(\.fileName)) else { continue }
-                let audio = try record.restorePublication(in: musicDirectory) { file in
+                let verifyAudio: (URL) -> Bool = { file in
                     guard let probe = try? AVAudioPlayer(contentsOf: file) else {
                         return false
                     }
                     return probe.duration.isFinite && probe.duration > 0 &&
                         abs(probe.duration - candidate.duration) <= 4
                 }
+                // A catalog entry alone does not prove its audio survived.
+                // Retain the journal until the existing file is validated
+                // or its original staging copy is safely republished.
+                if let existing = tracks.first(where: { $0.id == candidate.id }) {
+                    guard existing.fileName == candidate.fileName,
+                          !LocalLibraryFileSafety.isReferenced(candidate.fileName,
+                              by: tracks.filter { $0.id != candidate.id }.map(\.fileName)),
+                          try record.restorePublication(in: musicDirectory, verify: verifyAudio) != nil
+                    else { continue }
+                    try? manager.removeItem(at: journal)
+                    continue
+                }
+                guard !LocalLibraryFileSafety.isReferenced(
+                    candidate.fileName, by: tracks.map(\.fileName)) else { continue }
+                let audio = try record.restorePublication(in: musicDirectory, verify: verifyAudio)
                 guard audio != nil else { continue }
                 let updatedTracks = tracks + [candidate]
                 let updatedPlaylists = reconciledPlaylists(using: updatedTracks)
@@ -1070,7 +1076,8 @@ final class MusicLibrary: ObservableObject {
                     let asset = AVURLAsset(url: staged)
                     let playbackProbe = try AVAudioPlayer(contentsOf: staged)
                     let duration = playbackProbe.duration
-                    if let expectedDuration, abs(duration - expectedDuration) > 4 {
+                    if let expectedDuration,
+                       !RecordingDurationPolicy.agrees(measured: duration, expected: expectedDuration) {
                         throw MusicLibraryError.recordingDurationMismatch
                     }
                     let metadata = asset.commonMetadata
@@ -1140,15 +1147,20 @@ final class MusicLibrary: ObservableObject {
         guard let playlist = playlists.first(where: { $0.id == playlistID }),
               !playlist.missingTracks.isEmpty else { return }
         if let index = discoveryJobs.firstIndex(where: { $0.playlistID == playlistID && !$0.isComplete }) {
-            discoveryJobs[index].isPaused = false
-            discoveryJobs[index].lastError = nil
-            discoveryJobs[index].nextRetryAt = nil
-            discoveryJobs[index].transientFailureCount = nil
+            var proposed = discoveryJobs[index]
+            proposed.resumeAfterUserRequest()
+            guard commitDiscoveryCheckpoint(proposed, at: index) else { return }
         } else {
-            discoveryJobs.removeAll { $0.playlistID == playlistID }
-            discoveryJobs.append(SourceDiscoveryJob(playlistID: playlistID, wishes: playlist.missingTracks))
+            var proposed = discoveryJobs.filter { $0.playlistID != playlistID }
+            proposed.append(SourceDiscoveryJob(playlistID: playlistID, wishes: playlist.missingTracks))
+            do {
+                try JSONEncoder().encode(proposed).write(to: discoveryURL, options: .atomic)
+                discoveryJobs = proposed
+            } catch {
+                libraryStorageError = "Could not save the download queue. Your existing playlist is preserved. Restore storage access and try again."
+                return
+            }
         }
-        persistDiscovery()
         resumePendingDiscovery()
     }
 
@@ -1165,11 +1177,9 @@ final class MusicLibrary: ObservableObject {
 
     func resumeSourceDiscovery(for playlistID: UUID) {
         guard let index = discoveryJobs.firstIndex(where: { $0.playlistID == playlistID }) else { return }
-        discoveryJobs[index].isPaused = false
-        discoveryJobs[index].lastError = nil
-        discoveryJobs[index].nextRetryAt = nil
-        discoveryJobs[index].transientFailureCount = nil
-        persistDiscovery()
+        var proposed = discoveryJobs[index]
+        proposed.resumeAfterUserRequest()
+        guard commitDiscoveryCheckpoint(proposed, at: index) else { return }
         resumePendingDiscovery()
     }
 
@@ -1285,6 +1295,15 @@ final class MusicLibrary: ObservableObject {
         }
     }
 
+    private func commitDiscoveryCheckpoint(_ job: SourceDiscoveryJob, at index: Int) -> Bool {
+        let url = discoveryURL
+        let result = SourceDiscoveryCheckpointPolicy.commit(job, at: index, in: discoveryJobs) { updated in
+            try JSONEncoder().encode(updated).write(to: url, options: .atomic)
+        }
+        discoveryJobs = result.jobs
+        return result.saved
+    }
+
     private func persistDiscovery() {
         if let data = try? JSONEncoder().encode(discoveryJobs) {
             try? data.write(to: discoveryURL, options: .atomic)
@@ -1299,7 +1318,7 @@ final class MusicLibrary: ObservableObject {
     func hasOfflineRecording(matching wish: PlaylistWish) -> Bool {
         refreshTrackIndexIfNeeded()
         return indexedByTitle.reusableTrack(for: wish, isAvailable: {
-            self.manager.fileExists(atPath: self.fileURL(for: $0).path)
+            LocalLibraryFileSafety.availableAudioFile(named: $0.fileName, in: self.musicDirectory) != nil
         }) != nil
     }
 
@@ -1384,7 +1403,8 @@ final class MusicLibrary: ObservableObject {
     }
 
     func importStagedAudio(from fileURL: URL, matching wish: PlaylistWish,
-                           attribution: AudioSourceAttribution, conversionProgress: Progress = Progress()) async throws -> Bool {
+                           attribution: AudioSourceAttribution, conversionProgress: Progress = Progress(),
+                           preserveOriginalWorkerAudio: Bool = false) async throws -> Bool {
         let bytes = (try? fileURL.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0
         guard bytes > 0 && bytes <= 100 * 1024 * 1024 else {
             throw MusicLibraryError.downloadFailed
@@ -1393,7 +1413,16 @@ final class MusicLibrary: ObservableObject {
         let temporary = manager.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".mp3")
         defer { try? manager.removeItem(at: temporary) }
         var importURL = fileURL
-        if try !DownloadedAudioFormat.isMP3(fileURL) {
+        if preserveOriginalWorkerAudio {
+            let ext = fileURL.pathExtension.lowercased()
+            let valid: Bool
+            switch ext {
+            case "m4a": valid = try DownloadedAudioFormat.isAAC(fileURL)
+            case "mp3": valid = try DownloadedAudioFormat.isMP3(fileURL)
+            default: valid = false
+            }
+            guard valid else { throw MusicLibraryError.unsupportedFormat }
+        } else if try !DownloadedAudioFormat.isMP3(fileURL) {
             try await withTaskCancellationHandler(operation: {
                 try await Task.detached(priority: .utility) {
                     try ShelfPCMConversion.encode(fileURL, to: temporary, expectedDuration: wish.durationSeconds, progress: conversionProgress)
@@ -1406,7 +1435,7 @@ final class MusicLibrary: ObservableObject {
         }
         try Task.checkCancellation()
         guard !conversionProgress.isCancelled else { throw CancellationError() }
-        let original = "\(wish.artist) - \(wish.title).mp3"
+        let original = "\(wish.artist) - \(wish.title).\(importURL.pathExtension.lowercased())"
         let imported = try addLocalAudio(sourceURL: importURL,
                                                originalName: original,
                                                expectedDuration: wish.durationSeconds,
@@ -1443,8 +1472,7 @@ final class MusicLibrary: ObservableObject {
             if wish.id != previousWishID {
                 // Persist the selected cursor before any asynchronous work.
                 // Subsequent lookups reject stale checkpoints by equality.
-                discoveryJobs[index] = job
-                persistDiscovery()
+                guard commitDiscoveryCheckpoint(job, at: index) else { break }
             }
             if var progress = automaticDownloadProgress {
                 progress.currentSong = "\(wish.artist) — \(wish.title)"
@@ -1463,6 +1491,70 @@ final class MusicLibrary: ObservableObject {
                     var ownedSources: [AudioCatalogMatch] = []
                     var ownedDetails: [String] = []
                     var recordingFailure: Error?
+                    // Ready private-worker artifacts are queued using the same
+                    // durable URLSession daemon, including bounded BG passes.
+                    var workerOutcome: SourceDiscoveryJob.Result?
+                    if let config = PrivateWorkerConfiguration.load(), config.automatic,
+                       config.credentialID != nil {
+                        let session = PrivateWorkerClient.session()
+                        defer { session.invalidateAndCancel() }
+                        do {
+                            if let ready = try await PrivateWorkerClient.match(wish, configuration: config,
+                                                                              allowsCellular: allowsCellular, in: session) {
+                                try Task.checkCancellation()
+                                guard job.isCurrent(in: discoveryJobs, at: index),
+                                      hasCurrentSourceRequest(wish, for: playlistID),
+                                      networkAllowsDiscovery(for: playlistID),
+                                      (!backgroundWiFiOnly || isOnWiFi),
+                                      PrivateWorkerConfiguration.load() == config else { break }
+                                let downloader = BackgroundAudioDownloader.shared
+                                if hasOfflineRecording(matching: wish) {
+                                    workerOutcome = .alreadyPresent
+                                } else if downloader.isQueued(wish, for: playlistID) {
+                                    workerOutcome = .queued
+                                } else {
+                                    guard BackgroundDownloadBackpressure.mayEnqueue(
+                                        outstandingTransfers: downloader.pendingCount()) else { break }
+                                    if try downloader.enqueuePrivateWorker(ready, configuration: config,
+                                                                           requested: wish, playlistID: playlistID) {
+                                        workerOutcome = .queued
+                                    }
+                                }
+                                if workerOutcome != nil {
+                                    ownedDetails.append("Private worker: approved recording admitted to offline queue")
+                                }
+                            }
+                        } catch is CancellationError { throw CancellationError() }
+                        catch let failure as PrivateWorkerLookupError where failure == .pending {
+                            try Task.checkCancellation()
+                            guard job.isCurrent(in: discoveryJobs, at: index),
+                                  hasCurrentSourceRequest(wish, for: playlistID),
+                                  networkAllowsDiscovery(for: playlistID),
+                                  (!backgroundWiFiOnly || isOnWiFi),
+                                  PrivateWorkerConfiguration.load() == config else { break }
+                            if job.deferPrivateWorkerPoll() {
+                                ownedDetails.append("Private worker: processing; retry without blocking other songs")
+                                job.saveLookupDetails(ownedDetails, for: wish.id)
+                                guard commitDiscoveryCheckpoint(job, at: index) else { break }
+                                processedThisPass += 1
+                                continue
+                            }
+                            // Bounded worker polling exhausted or an existing
+                            // retry is active. Retain the normal fallback path.
+                            recordingFailure = failure
+                        } catch let error as NSError where error.domain == BackgroundTicketManifestPolicy.writeFailureDomain {
+                            throw error
+                        } catch {
+                            try Task.checkCancellation()
+                            ownedDetails.append("Private worker: \(error.localizedDescription)")
+                            if SourceLookupRetryPolicy.isTemporary(error) { recordingFailure = error }
+                        }
+                        guard job.isCurrent(in: discoveryJobs, at: index) else { break }
+                    }
+                    if let workerOutcome {
+                        job.saveLookupDetails(ownedDetails, for: wish.id)
+                        job.record(workerOutcome)
+                    } else {
                     if RecordingMatcher.isEnabled {
                         do {
                             let found: [RecordingCandidate]
@@ -1473,8 +1565,7 @@ final class MusicLibrary: ObservableObject {
                                 guard job.isCurrent(in: discoveryJobs, at: index) else { break }
                                 if job.recordingCandidates == nil { job.recordingCandidates = [:] }
                                 job.recordingCandidates?[wish.id.uuidString] = found
-                                discoveryJobs[index] = job
-                                persistDiscovery()
+                                guard commitDiscoveryCheckpoint(job, at: index) else { break }
                             }
                             let ranked = RecordingMatcher.rank(found, for: wish)
                             ownedDetails.append("MP3 Shelf matching: \(found.count) recordings examined")
@@ -1495,6 +1586,7 @@ final class MusicLibrary: ObservableObject {
                                     try Task.checkCancellation()
                                     ownedDetails.append("Recording \(choice.id): \(error.localizedDescription)")
                                     if SourceLookupRetryPolicy.isTemporary(error) { recordingFailure = error }
+                                    if (error as? RecordingProviderCompatibilityFailure) == .coolingDown { break }
                                     excluded.insert(choice.id)
                                 }
                             }
@@ -1549,8 +1641,7 @@ final class MusicLibrary: ObservableObject {
                             if job.reserveWebSearch(for: wish.id) {
                                 details.append("Web search: request \(job.webSearchWishIDs?.count ?? 0)/\(SourceDiscoveryJob.maxAutomaticWebSearches) reserved")
                                 job.saveLookupDetails(details, for: wish.id)
-                                discoveryJobs[index] = job
-                                persistDiscovery()
+                                guard commitDiscoveryCheckpoint(job, at: index) else { break }
                                 do {
                                     let web = try await AutomaticWebAudioFinder.find(for: wish, apiKey: key,
                                         allowsCellular: allowsCellular, excluding: failedURLs)
@@ -1586,12 +1677,13 @@ final class MusicLibrary: ObservableObject {
                     guard hasCurrentSourceRequest(wish, for: playlistID) else { break }
                     let retryFailure = SourceLookupRetryPolicy.failureToRetry(
                         recordingFailure, hasCandidates: !candidates.isEmpty)
-                    if retryFailure != nil {
+                    if (retryFailure as? RecordingProviderCompatibilityFailure) == .coolingDown {
+                        details.append("Recording provider cooldown: preserving this song and the remaining playlist")
+                    } else if retryFailure != nil {
                         details.append("Recording lookup was interrupted; retrying with the existing five-attempt limit")
                     }
                     job.saveLookupDetails(details, for: wish.id)
-                    discoveryJobs[index] = job
-                    persistDiscovery()
+                    guard commitDiscoveryCheckpoint(job, at: index) else { break }
                     if let retryFailure { throw retryFailure }
                     if let catalogError, candidates.isEmpty && !healthyLookup { throw catalogError }
                     if Task.isCancelled || !networkAllowsDiscovery(for: playlistID) ||
@@ -1616,6 +1708,7 @@ final class MusicLibrary: ObservableObject {
                         job.record(.unavailable)
                         job.catalogWarnings = Array(Set((job.catalogWarnings ?? []) + report.warnings)).sorted()
                     }
+                    }
                 } catch let error as NSError where error.domain == BackgroundTicketManifestPolicy.writeFailureDomain {
                     // Storage needs attention. Preserve this wish and the
                     // saved search budget until the user resumes discovery.
@@ -1623,6 +1716,17 @@ final class MusicLibrary: ObservableObject {
                     job.lastError = error.localizedDescription
                 } catch is CancellationError {
                     break
+                } catch let failure as RecordingProviderCompatibilityFailure where failure == .coolingDown {
+                    guard job.isCurrent(in: discoveryJobs, at: index),
+                          BackgroundDiscoveryPolicy.canRecordLookupFailure(
+                            isCancelled: Task.isCancelled, isPaused: job.isPaused,
+                            networkAllowed: networkAllowsDiscovery(for: playlistID),
+                            backgroundWiFiOnly: backgroundWiFiOnly, onWiFi: isOnWiFi
+                          ) else { break }
+                    // No usable fallback: preserve the current wish without spending
+                    // another retry or falsely recording the remaining songs as misses.
+                    job.deferProviderRecovery()
+                    retryScheduled = !job.isPaused
                 } catch {
                     guard job.isCurrent(in: discoveryJobs, at: index) else { break }
                     // A network handoff or user pause must not burn through
@@ -1641,8 +1745,7 @@ final class MusicLibrary: ObservableObject {
                 }
             }
             processedThisPass += 1
-            discoveryJobs[index] = job
-            persistDiscovery()
+            guard commitDiscoveryCheckpoint(job, at: index) else { break }
             if var progress = automaticDownloadProgress {
                 progress.processed = job.nextIndex
                 progress.queued = job.queued
@@ -1666,6 +1769,30 @@ final class MusicLibrary: ObservableObject {
             // persisted backoff instead of hammering the provider.
             resumePendingDiscovery()
         }
+    }
+
+    /// Import a completed authorized worker artifact without re-encoding AAC.
+    func importWorkerArtifact(from fileURL: URL, extensionName: String,
+                              matching wish: PlaylistWish) throws -> ImportReport {
+        beginImportOperation()
+        defer { endImportOperation() }
+        guard ["mp3", "m4a"].contains(extensionName),
+              let expected = wish.durationSeconds, expected.isFinite, expected > 0,
+              let bytes = try fileURL.resourceValues(forKeys: [.fileSizeKey]).fileSize,
+              bytes > 0, bytes <= 100 * 1024 * 1024 else {
+            throw MusicLibraryError.unsupportedFormat
+        }
+        let staged = manager.temporaryDirectory.appendingPathComponent(UUID().uuidString + "." + extensionName)
+        try manager.moveItem(at: fileURL, to: staged)
+        defer { try? manager.removeItem(at: staged) }
+        let valid = try (extensionName == "mp3" ? DownloadedAudioFormat.isMP3(staged) : DownloadedAudioFormat.isAAC(staged))
+        guard valid else { throw MusicLibraryError.unsupportedFormat }
+        try validateEmbeddedIdentity(fileURL: staged, matching: wish)
+        try Task.checkCancellation()
+        let imported = try addLocalAudio(sourceURL: staged,
+            originalName: "\(wish.artist) - \(wish.title).\(extensionName)",
+            expectedDuration: expected, matching: wish, cancellationAware: true)
+        return ImportReport(imported: imported ? 1 : 0, skipped: imported ? 0 : 1)
     }
 
     func downloadAudio(from remoteURL: URL, matching wish: PlaylistWish? = nil,
@@ -2035,7 +2162,9 @@ final class MusicLibrary: ObservableObject {
     private func reconciledPlaylists(using updatedTracks: [MusicTrack],
                                      from sourcePlaylists: [MusicPlaylist]? = nil) -> [MusicPlaylist] {
         let allTracksIndex = OfflineTrackIndex(tracks: updatedTracks)
-        let available = updatedTracks.filter { manager.fileExists(atPath: fileURL(for: $0).path) }
+        let available = updatedTracks.filter {
+            LocalLibraryFileSafety.availableAudioFile(named: $0.fileName, in: musicDirectory) != nil
+        }
         let availableIndex = OfflineTrackIndex(tracks: available)
         var updated = sourcePlaylists ?? playlists
         for index in updated.indices where !updated[index].sourceOrder.isEmpty {
@@ -2129,7 +2258,8 @@ private final class ShelfPCMConversion {
         let duration = Double(context.file.length) / format.sampleRate
         guard duration.isFinite, duration > 0 else { throw MusicLibraryError.downloadFailed }
         guard duration <= 3600 else { throw MusicLibraryError.conversionTooLong }
-        if let expectedDuration, abs(duration - expectedDuration) > 4 {
+        if let expectedDuration,
+           !RecordingDurationPolicy.agrees(measured: duration, expected: expectedDuration) {
             throw MusicLibraryError.recordingDurationMismatch
         }
         let pointer = Unmanaged.passUnretained(context).toOpaque()

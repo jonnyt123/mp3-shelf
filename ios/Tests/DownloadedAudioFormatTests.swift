@@ -12,6 +12,10 @@ enum DownloadedAudioFormatTests {
         guard try !DownloadedAudioFormat.isMP3(fixtures.appendingPathComponent("transfer-tone.m4a")) else {
             fatalError("Readable AAC must not be accepted as MP3")
         }
+        guard try DownloadedAudioFormat.isAAC(fixtures.appendingPathComponent("transfer-tone.m4a")),
+              try !DownloadedAudioFormat.isAAC(fixtures.appendingPathComponent("valid-mp3.mp3")) else {
+            fatalError("Original worker AAC admission must inspect the actual codec")
+        }
         let disguisedFLAC = fixtures.appendingPathComponent("flac-named-mp3.mp3")
         let bytes = try Data(contentsOf: disguisedFLAC)
         precondition(bytes.prefix(4) == Data("fLaC".utf8), "Missing valid FLAC fixture")

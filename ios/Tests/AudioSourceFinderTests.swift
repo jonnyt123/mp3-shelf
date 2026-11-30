@@ -275,6 +275,24 @@ enum AudioSourceFinderTests {
         verify(AudioSourceFinder.ccMixterCandidates(
             in: Data("not xml".utf8), matching: wish) == nil,
                "malformed publisher RSS cannot create any MP3 candidates")
+        let completeRSS = try AudioSourceFinder.completeCCMixterCandidates(
+            in: Data(ccMixterFeed.utf8), matching: wish)
+        verify(completeRSS.count == 1, "complete ccMixter RSS remains eligible")
+        let fullRSS = "<rss><channel>" + String(repeating:
+            "<item><title>Unrelated</title><link>https://ccmixter.org/files/test/1</link></item>",
+            count: 20) + "</channel></rss>"
+        do {
+            _ = try AudioSourceFinder.completeCCMixterCandidates(in: Data(fullRSS.utf8), matching: wish)
+            fatalError("FAIL: a full ccMixter page cannot certify uniqueness")
+        } catch AudioSourceFinder.SourceError.unavailable {
+            verify(true, "full ccMixter RSS is treated as incomplete")
+        }
+        do {
+            _ = try AudioSourceFinder.completeCCMixterCandidates(in: Data("<rss>".utf8), matching: wish)
+            fatalError("FAIL: malformed RSS is not a healthy miss")
+        } catch AudioSourceFinder.SourceError.invalidResponse {
+            verify(true, "malformed ccMixter RSS reports invalid response")
+        }
         let ccMixterWrongLicense = ccMixterFeed.replacingOccurrences(
             of: "https://creativecommons.org/licenses/by/4.0/",
             with: "https://example.com/terms")
@@ -439,6 +457,15 @@ enum AudioSourceFinderTests {
         verify(openverseTimed(.infinity, wish) == nil, "non-finite Openverse runtime rejected")
         verify(openverseTimed(12000, shortOpenverseWish) == nil, "short preview cannot use full-track tolerance")
         verify(openverseTimed(15000, shortOpenverseWish) != nil, "exact short track duration accepted")
+        verify(openverseTimed(214000, wish) != nil && openverseTimed(210000, wish) != nil,
+               "catalog runtime exactly two seconds from expected is eligible")
+        verify(openverseTimed(214010, wish) == nil && openverseTimed(209990, wish) == nil,
+               "catalog runtime outside two seconds is rejected in either direction")
+        verify(openverseTimed(15500, shortOpenverseWish) != nil && openverseTimed(15510, shortOpenverseWish) == nil,
+               "short recording keeps tighter half-second tolerance")
+        verify(!RecordingDurationPolicy.agrees(measured: .infinity, expected: 212) &&
+               !RecordingDurationPolicy.agrees(measured: 212, expected: 0),
+               "final media policy rejects invalid duration evidence")
         let catalogHTML = Data("<html>error</html>".utf8)
         let catalogResponse = HTTPURLResponse(url: URL(string: "https://api.openverse.org/v1/audio/")!, statusCode: 200, httpVersion: nil, headerFields: ["Content-Type": "application/json"])!
         verify((try? AudioSourceFinder.validatedCatalogBody(catalogHTML, response: catalogResponse, maximumBytes: 1000)) == nil, "HTML masquerading as catalog JSON rejected")
@@ -864,6 +891,46 @@ enum AudioSourceFinderTests {
         verify(gatedTrack.flatMap {
             AudioSourceFinder.audiusCandidate($0, for: wish)
         } == nil, "an Audius gated download cannot enter the automatic queue")
+
+        // Overlapping pages must retain all rows, including explicit denials.
+        verify((try? AudioSourceFinder.audiusUniqueCandidate([audiusOK, audiusOK], for: wish)) != nil,
+               "identical duplicate Audius rows collapse to one downloadable recording")
+        verify((try? AudioSourceFinder.audiusUniqueCandidate([audiusOK, fallbackAudius], for: wish)) != nil,
+               "equivalent documented download flag aliases agree across pages")
+        for conflicting in [audiusNonDownload, audiusGated, audiusWrongArtist, audiusWrongDuration, audiusSpoof, conflictingAudius] {
+            for rows in [[audiusOK, conflicting], [conflicting, audiusOK]] {
+                do {
+                    _ = try AudioSourceFinder.audiusUniqueCandidate(rows, for: wish)
+                    fatalError("FAIL: contradictory Audius rows must not yield a candidate or a healthy miss")
+                } catch AudioSourceFinder.SourceError.unavailable {
+                    verify(true, "conflicting same-ID Audius evidence is retryable regardless of page order")
+                }
+            }
+        }
+        let shiftedAudius = AudioSourceFinder.AudiusTrack(
+            id: "D7KyD", title: "The Song", user: audiusArtist,
+            duration: 213, is_downloadable: true, is_download_gated: false,
+            is_stream_gated: false, is_unlisted: false,
+            download_conditions: nil, permalink: "https://audius.co/the-artist/the-song",
+            license: nil)
+        do {
+            _ = try AudioSourceFinder.audiusUniqueCandidate([audiusOK, shiftedAudius], for: wish)
+            fatalError("FAIL: different runtimes for the same Audius ID must not be ignored")
+        } catch AudioSourceFinder.SourceError.unavailable {
+            verify(true, "conflicting duration evidence is not hidden by the matching tolerance")
+        }
+        let distinctAudius = AudioSourceFinder.AudiusTrack(
+            id: "OtherID", title: "The Song", user: audiusArtist,
+            duration: 212, is_downloadable: true, is_download_gated: false,
+            is_stream_gated: false, is_unlisted: false,
+            download_conditions: nil, permalink: "https://audius.co/the-artist/other-song",
+            license: nil)
+        let ambiguousAudius = try AudioSourceFinder.audiusUniqueCandidate([audiusOK, distinctAudius], for: wish)
+        verify(ambiguousAudius == nil, "distinct eligible Audius IDs remain ambiguous")
+        let deniedAudius = try AudioSourceFinder.audiusUniqueCandidate([audiusNonDownload], for: wish)
+        verify(deniedAudius == nil, "a single explicitly denied recording remains ineligible")
+        let emptyAudius = try AudioSourceFinder.audiusUniqueCandidate([], for: wish)
+        verify(emptyAudius == nil, "an empty completed Audius search is a healthy miss")
 
         let firstSource = AudioCatalogMatch(
             downloadURL: URL(string: "https://first.example/song.mp3")!,

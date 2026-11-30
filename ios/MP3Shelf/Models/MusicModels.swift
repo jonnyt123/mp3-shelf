@@ -212,6 +212,14 @@ enum LocalLibraryFileSafety {
                                     locale: Locale(identifier: "en_US_POSIX")) == .orderedSame
         }
     }
+    /// A directory, symlink or zero-byte placeholder is not saved audio.
+    static func availableAudioFile(named name: String?, in directory: URL) -> URL? {
+        guard let file = regularFile(named: name, in: directory),
+              let size = try? file.resourceValues(forKeys: [.fileSizeKey]).fileSize,
+              size > 0, FileManager.default.isReadableFile(atPath: file.path) else { return nil }
+        return file
+    }
+
     static func regularFile(named name: String?, in directory: URL) -> URL? {
         guard let name, validName(name) else {
             return nil
@@ -272,6 +280,20 @@ struct MusicTrack: Identifiable, Codable, Hashable {
         self.duration = duration
         self.addedAt = addedAt
         self.isFavorite = isFavorite
+    }
+}
+
+/// Recording-duration evidence must agree before media is selected and again
+/// before decoded audio is published. Short recordings retain a tighter bound.
+enum RecordingDurationPolicy {
+    static let maximumDifference: TimeInterval = 2
+    static func tolerance(for expected: TimeInterval) -> TimeInterval {
+        guard expected.isFinite, expected > 0 else { return 0 }
+        return min(maximumDifference, max(0.5, expected * 0.03))
+    }
+    static func agrees(measured: TimeInterval, expected: TimeInterval) -> Bool {
+        guard measured.isFinite, measured > 0, expected.isFinite, expected > 0 else { return false }
+        return abs(measured - expected) <= tolerance(for: expected)
     }
 }
 
@@ -548,6 +570,12 @@ enum DownloadedAudioFormat {
     static func isMP3(_ url: URL) throws -> Bool {
         let audio = try AVAudioFile(forReading: url)
         return audio.fileFormat.streamDescription.pointee.mFormatID == kAudioFormatMPEGLayer3
+    }
+
+    static func isAAC(_ url: URL) throws -> Bool {
+        let audio = try AVAudioFile(forReading: url)
+        let codec = audio.fileFormat.streamDescription.pointee.mFormatID
+        return [kAudioFormatMPEG4AAC, kAudioFormatMPEG4AAC_HE, kAudioFormatMPEG4AAC_HE_V2].contains(codec)
     }
 }
 #endif

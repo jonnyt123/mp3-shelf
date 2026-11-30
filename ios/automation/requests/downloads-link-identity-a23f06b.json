@@ -1,0 +1,33 @@
+{
+  "kind": "edit",
+  "lane": "downloads",
+  "parent": "a23f06bcdb868533ee426b33f4e8867abc7d9cff",
+  "message": "Reject cancelled Spotify link and track imports before network work and verify returned playlist identity",
+  "edits": [
+    {
+      "path": "ios/MP3Shelf/Services/SpotifyService.swift",
+      "before": "        return playlist\n    }\n\n    func getTrackList",
+      "after": "        guard playlist.id == identifier else {\n            throw SpotifyError.api(\"Spotify returned a different playlist than requested.\")\n        }\n        return playlist\n    }\n\n    func getTrackList"
+    },
+    {
+      "path": "ios/MP3Shelf/Services/SpotifyService.swift",
+      "before": "    func playlistFromLink(_ value: String) async throws -> SpotifyPlaylist {\n        guard token != nil else { throw SpotifyError.notConnected }",
+      "after": "    func playlistFromLink(_ value: String) async throws -> SpotifyPlaylist {\n        try Task.checkCancellation()\n        guard token != nil else { throw SpotifyError.notConnected }"
+    },
+    {
+      "path": "ios/MP3Shelf/Services/SpotifyService.swift",
+      "before": "    func getTrackList(for playlist: SpotifyPlaylist) async throws -> [PlaylistWish] {\n        guard token != nil else { throw SpotifyError.notConnected }",
+      "after": "    func getTrackList(for playlist: SpotifyPlaylist) async throws -> [PlaylistWish] {\n        try Task.checkCancellation()\n        guard token != nil else { throw SpotifyError.notConnected }"
+    },
+    {
+      "path": "ios/Tests/SpotifyRefreshTests.swift",
+      "before": "        let cancelledReload = Task { @MainActor in",
+      "after": "        let generationBeforeCancellation = h.playlistRefreshGeneration\n        let cancelledReload = Task { @MainActor in"
+    },
+    {
+      "path": "ios/Tests/SpotifyRefreshTests.swift",
+      "before": "        precondition(h.pending.count == 4, \"Cancelled reload started a transport request\")",
+      "after": "        precondition(h.pending.count == 4, \"Cancelled reload started a transport request\")\n        precondition(h.playlistRefreshGeneration == generationBeforeCancellation, \"Cancelled reload superseded legitimate work\")"
+    }
+  ]
+}

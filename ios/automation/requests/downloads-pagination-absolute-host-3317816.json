@@ -1,0 +1,18 @@
+{
+  "kind": "edit",
+  "lane": "downloads",
+  "parent": "3317816b468c97e1b017c308c0b86c4a1540a601",
+  "message": "Reject hostless absolute HTTPS pagination links before relative resolution",
+  "edits": [
+    {
+      "path": "ios/MP3Shelf/Services/SpotifyService.swift",
+      "before": "                  (supplied.scheme?.lowercased() == \"https\"),",
+      "after": "                  (supplied.scheme?.lowercased() == \"https\" && supplied.host?.lowercased() == \"api.spotify.com\"),"
+    },
+    {
+      "path": "ios/Tests/SpotifyRefreshTests.swift",
+      "before": "        for cursor in [\"?limit=%2B50&offset=50\", \"?limit=50&offset=%2B50\"] {",
+      "after": "        for cursor in [\"?limit=%2B50&offset=50\", \"?limit=50&offset=%2B50\", \"https:?limit=50&offset=50\", \"https:/v1/me/playlists?limit=50&offset=50\"] {"
+    }
+  ]
+}

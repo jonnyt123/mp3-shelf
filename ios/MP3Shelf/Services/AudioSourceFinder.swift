@@ -142,8 +142,7 @@ enum AudioSourceFinder {
     }
 
     static func recordingDurationTolerance(_ expected: Double) -> Double {
-        guard expected.isFinite, expected > 0 else { return 0 }
-        return min(4.0, max(0.5, expected * 0.03))
+        RecordingDurationPolicy.tolerance(for: expected)
     }
 
     static func exactMetadataMatch(title: String, creator: String, wish: PlaylistWish) -> Bool {
@@ -1623,7 +1622,7 @@ extension AudioSourceFinder {
               !track.id.isEmpty, track.id.count <= 120,
               track.id.range(of: #"^[A-Za-z0-9_-]+$"#, options: .regularExpression) != nil,
               let duration = track.duration, duration > 0, duration <= 3600,
-              wish.durationSeconds.map({ abs($0 - duration) <= 4.0 }) ?? true
+              wish.durationSeconds.map({ RecordingDurationPolicy.agrees(measured: duration, expected: $0) }) ?? true
         else { return nil }
 
         // Resolve only an explicit track path on the trusted Audius origin.
@@ -1639,30 +1638,48 @@ extension AudioSourceFinder {
             sourceName: "Audius (artist-enabled download)")
     }
 
+    /// Search pages can overlap or expose inconsistent cached track metadata.
+    /// Retain ineligible rows as evidence: an explicit denial must not be
+    /// silently discarded when another row for the same ID permits download.
+    static func audiusUniqueCandidate(_ tracks: [AudiusTrack],
+                                      for wish: PlaylistWish) throws -> AudioCatalogMatch? {
+        var candidates: [AudioCatalogMatch] = []
+        for group in Dictionary(grouping: tracks, by: { $0.id }).values {
+            let eligible = group.compactMap { audiusCandidate($0, for: wish) }
+            guard let first = eligible.first else { continue }
+            guard eligible.count == group.count,
+                  eligible.allSatisfy({ $0.downloadURL == first.downloadURL &&
+                                       $0.itemURL == first.itemURL }),
+                  group.allSatisfy({ $0.duration == group.first?.duration }) else {
+                throw SourceError.unavailable
+            }
+            candidates.append(first)
+        }
+        // Separate IDs are distinct recording evidence even if the metadata
+        // and duration match. Identical duplicate rows are not ambiguity.
+        return candidates.count == 1 ? candidates.first : nil
+    }
+
     static func findAudius(for wish: PlaylistWish,
                            allowsCellular: Bool = false) async throws -> AudioCatalogMatch? {
         guard !wish.artist.isEmpty, !wish.title.isEmpty else { return nil }
-        var candidates: [String: AudioCatalogMatch] = [:]
+        var tracks: [AudiusTrack] = []
         for page in 1...maxAudiusPages {
             try Task.checkCancellation()
             let response: AudiusSearchResponse = try await requestJSON(
                 audiusSearchURL(for: wish, page: page), allowsCellular: allowsCellular)
             try Task.checkCancellation()
-            for match in response.data.compactMap({ audiusCandidate($0, for: wish) }) {
-                candidates[match.downloadURL.absoluteString] = match
-                // Distinct exact-looking downloadable files can be different
-                // masters or versions. Never select one arbitrarily.
-                if candidates.count > 1 { return nil }
-            }
-            // A full final page cannot certify uniqueness. Return a retryable
-            // catalog error instead of automatically importing a possible
-            // wrong recording; do not request unbounded pages per playlist song.
+            // Reject an endpoint that ignores our requested limit rather than
+            // accumulating unbounded results or certifying incomplete pages.
+            guard response.data.count <= audiusPageSize else { throw SourceError.unavailable }
+            tracks.append(contentsOf: response.data)
             if audiusHasUninspectedResults(returned: response.data.count, page: page) {
                 throw SourceError.unavailable
             }
             if response.data.count < audiusPageSize { break }
         }
-        return candidates.count == 1 ? candidates.values.first : nil
+        try Task.checkCancellation()
+        return try audiusUniqueCandidate(tracks, for: wish)
     }
 }
 
@@ -2585,17 +2602,32 @@ extension AudioSourceFinder {
         })
     }
 
+    /// A full bounded RSS page cannot establish that a competing recording
+    /// does not exist beyond the requested limit. Do not certify uniqueness.
+    static func completeCCMixterCandidates(in data: Data,
+                                            matching wish: PlaylistWish) throws -> [AudioCatalogMatch] {
+        guard let tracks = CCMixterRSSReader().read(data) else { throw SourceError.invalidResponse }
+        guard tracks.count < 20 else { throw SourceError.unavailable }
+        let eligible = tracks.compactMap { ccMixterCandidate($0, for: wish) }
+        for group in Dictionary(grouping: eligible, by: { $0.downloadURL }).values {
+            guard let first = group.first,
+                  group.allSatisfy({ consistentOpenverseDuplicate(first, $0) }) else {
+                throw SourceError.unavailable
+            }
+        }
+        return uniqueDownloadSources(eligible)
+    }
+
     static func findCCMixter(for wish: PlaylistWish,
                              allowsCellular: Bool = false) async throws -> AudioCatalogMatch? {
         guard !wish.title.isEmpty, !wish.artist.isEmpty else { return nil }
-        let request = catalogRequest(for: ccMixterSearchURL(for: wish),
-                                     allowsCellular: allowsCellular)
-        let (data, response) = try await URLSession.shared.data(for: request)
-        guard let http = response as? HTTPURLResponse else { throw SourceError.invalidResponse }
-        guard http.statusCode == 200 else { throw SourceError.http(http.statusCode) }
-        guard !data.isEmpty, data.count <= 1_000_000,
-              let matches = ccMixterCandidates(in: data, matching: wish)
-        else { throw SourceError.invalidResponse }
+        // RSS must use the same origin guard and bounded throttling recovery
+        // as JSON catalogs; the shared URLSession bypassed both.
+        let data = try await requestCatalogData(ccMixterSearchURL(for: wish),
+                                                allowsCellular: allowsCellular,
+                                                maximumBytes: 1_000_000)
+        try Task.checkCancellation()
+        let matches = try completeCCMixterCandidates(in: data, matching: wish)
         // Distinct eligible uploads may be separate remixes or releases.
         // Do not treat matching RSS text as proof that versions are identical.
         return matches.count == 1 ? matches.first : nil

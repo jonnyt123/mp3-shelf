@@ -6,6 +6,33 @@ import YouTubeKit
 actor NativeAudioEngine {
     static let shared = NativeAudioEngine()
     private var resolving = false
+    private var providerCircuit = RecordingProviderCircuit()
+    private let providerCooldownKey = "mp3shelf.recordingProviderCooldownUntil"
+
+    init() {
+        if let deadline = UserDefaults.standard.object(forKey: providerCooldownKey) as? Date {
+            providerCircuit.restoreCooldown(until: deadline, now: Date(),
+                                            uptime: ProcessInfo.processInfo.systemUptime)
+        }
+    }
+
+    private func checkProviderAvailability() throws {
+        try Task.checkCancellation()
+        guard providerCircuit.mayAttempt(at: ProcessInfo.processInfo.systemUptime) else {
+            throw RecordingProviderCompatibilityFailure.coolingDown
+        }
+    }
+
+    private func recordProviderCompatibilityFailure(immediate: Bool = false) throws -> RecordingProviderCompatibilityFailure {
+        try Task.checkCancellation()
+        let failure = providerCircuit.recordCompatibilityFailure(
+            at: ProcessInfo.processInfo.systemUptime, immediate: immediate)
+        if failure == .coolingDown {
+            UserDefaults.standard.set(Date().addingTimeInterval(RecordingProviderCircuit.cooldown),
+                                      forKey: providerCooldownKey)
+        }
+        return failure
+    }
     private var resolutionWaiters: [(UUID, CheckedContinuation<Void, Error>)] = []
 
     private func acquireResolution() async throws {
@@ -82,6 +109,7 @@ actor NativeAudioEngine {
     }
 
     func search(for wish: PlaylistWish, allowsCellular: Bool) async throws -> [RecordingCandidate] {
+        try checkProviderAvailability()
         let connection = session(allowsCellular: allowsCellular)
         defer { connection.invalidateAndCancel() }
         var parts = URLComponents(string: "https://www.youtube.com/results")!
@@ -110,10 +138,12 @@ actor NativeAudioEngine {
         guard RecordingMatcher.validID(candidate.id) else { throw Failure.changedRecording }
         try await acquireResolution()
         defer { releaseResolution() }
+        // Recheck after waiting: an earlier resolution may have opened the circuit.
+        try checkProviderAvailability()
         let connection = session(allowsCellular: allowsCellular)
         defer { connection.invalidateAndCancel() }
         do {
-            return try await ShelfExtractionNetwork.$session.withValue(connection) {
+            let sources: [AudioCatalogMatch] = try await ShelfExtractionNetwork.$session.withValue(connection) {
                 try Task.checkCancellation()
                 let video = YouTube(videoID: candidate.id, methods: [.local])
                 guard let metadata = try await video.metadata,
@@ -143,9 +173,20 @@ actor NativeAudioEngine {
                         licenseURL: nil, sourceName: "MP3 Shelf matching · YouTube")
                 }
             }
+            try Task.checkCancellation()
+            providerCircuit.recordSuccess()
+            UserDefaults.standard.removeObject(forKey: providerCooldownKey)
+            return sources
         } catch let error as YouTubeKitError {
             try Task.checkCancellation()
+            if RecordingProviderCircuit.isStructuralFailure(error.rawValue) {
+                throw try recordProviderCompatibilityFailure()
+            }
             throw Failure.extractionFailed(error.rawValue)
+        } catch is SignatureSolverError {
+            // Supersedes the playback worker's separate one-minute timer.
+            // All structural outages use the same persisted recovery state.
+            throw try recordProviderCompatibilityFailure(immediate: true)
         }
     }
 

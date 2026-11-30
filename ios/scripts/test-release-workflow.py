@@ -27,12 +27,16 @@ class ReleaseWorkflowTests(unittest.TestCase):
         self.script.parent.mkdir(parents=True)
         shutil.copy2(RUNNER, self.script)
         shutil.copy2(RUNNER.with_name("test-recording-matcher-core.sh"), self.script.with_name("test-recording-matcher-core.sh"))
+        # This suite tests shell orchestration, not CryptoKit/Swift itself.
+        self.script.with_name("test-native-preflight-policies.py").write_text(
+            "import os, sys\nsys.exit(12 if os.environ.get('FAIL_DOWNLOADER_POLICY') else 0)\n")
         self.bin = self.base / "tools"
         self.bin.mkdir()
         for command in ["mkdir", "dirname", "date", "tee", "cp", "git"]:
             (self.bin / command).symlink_to(shutil.which(command))
         (self.bin / "python3").symlink_to(sys.executable)
         self.env = dict(os.environ, PATH=str(self.bin), MOCK_PLATFORM="Linux")
+        self.env.pop("DEVELOPER_DIR", None)
         self.tool("uname", '#!/bin/sh\nprintf "%s\\n" "$MOCK_PLATFORM"\n')
 
     def tool(self, name, body):
@@ -69,6 +73,9 @@ output.chmod(0o755)
 import os, sys
 args = sys.argv[1:]
 if "-version" in args:
+    if os.environ.get("FAIL_XCODE_SELECTION"):
+        print("Injected unavailable Xcode", file=sys.stderr)
+        sys.exit(2)
     print("Mock Xcode - workflow test only")
 elif os.environ.get("FAIL_BUILD") and "Release" in args and "iphonesimulator" in args:
     sys.exit(11)
@@ -110,13 +117,28 @@ elif os.environ.get("FAIL_BUILD") and "Release" in args and "iphonesimulator" in
         self.assertIn("Failure reason: Step playback-order failed", self.report())
         self.assertIn("Completed checks: none", self.report())
 
-    def test_test_mode_runs_all_ten_native_suites_and_matching_core(self):
+    def test_test_mode_runs_all_native_suites_and_matching_core(self):
         self.compiler()
         self.assertEqual(self.run_runner("--tests-only").returncode, 0)
-        expected = "playback-order playback-interruptions downloaded-audio-signature downloaded-audio-format playlist-parser lyrics-parser authorized-audio-sources discovery-resume portable-backup recording-matching-core recording-matcher"
+        expected = "playback-order playback-interruptions downloaded-audio-signature downloaded-audio-format playlist-parser lyrics-parser authorized-audio-sources catalog-retry-policy catalog-origin-safety downloader-policy-runtime discovery-resume portable-backup recording-matching-core recording-matcher"
         self.assertIn("Completed checks: " + expected, self.report())
         self.assertIn("Failure reason: none", self.report())
         self.assertIn("physical iPhone acceptance: NOT TESTED", self.report())
+
+    def test_downloader_policy_failure_stops_release_verification(self):
+        self.compiler()
+        self.env["FAIL_DOWNLOADER_POLICY"] = "1"
+        self.assertEqual(self.run_runner("--tests-only").returncode, 12)
+        self.assertIn("Step downloader-policy-runtime failed", self.report())
+        self.assertNotIn("discovery-resume", self.report().split("Completed checks: ")[1].splitlines()[0])
+
+    def test_explicit_unusable_xcode_selection_is_not_silently_overridden(self):
+        self.xcode()
+        self.env["DEVELOPER_DIR"] = "/invalid/explicit/Xcode"
+        self.env["FAIL_XCODE_SELECTION"] = "1"
+        self.assertEqual(self.run_runner("--builds-only").returncode, 2)
+        self.assertIn("Full Xcode is not selected or cannot run", self.report())
+        self.assertIn("Completed checks: none", self.report())
 
     def test_matching_core_failure_stops_native_matcher(self):
         self.compiler()
@@ -158,6 +180,30 @@ elif os.environ.get("FAIL_BUILD") and "Release" in args and "iphonesimulator" in
         self.assertEqual(self.run_runner("--tests-only").returncode, 2)
         self.assertIn("Checked commit: unknown", self.report())
         self.assertIn("Source provenance: repository without a commit", self.report())
+
+    def test_clean_checkout_reports_stable_source(self):
+        self.xcode()
+        git = shutil.which("git")
+        subprocess.run([git, "init", str(self.root)], check=True, capture_output=True)
+        (self.root / ".gitignore").write_text("ios/build/\n")
+        subprocess.run([git, "-C", str(self.root), "add", "."], check=True, capture_output=True)
+        subprocess.run([git, "-C", str(self.root), "-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid",
+                        "commit", "-m", "Fixture"], check=True, capture_output=True)
+        self.assertEqual(self.run_runner("--builds-only").returncode, 0)
+        self.assertIn("Source stability: clean commit unchanged", self.report())
+
+    def test_checkout_changed_during_build_is_not_release_evidence(self):
+        self.xcode()
+        git = shutil.which("git")
+        subprocess.run([git, "init", str(self.root)], check=True, capture_output=True)
+        (self.root / ".gitignore").write_text("ios/build/\n")
+        subprocess.run([git, "-C", str(self.root), "add", "."], check=True, capture_output=True)
+        subprocess.run([git, "-C", str(self.root), "-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid",
+                        "commit", "-m", "Fixture"], check=True, capture_output=True)
+        self.tool("xcodebuild", '#!/bin/sh\nif [ "$1" = "-version" ]; then exit 0; fi\nprintf changed > source-changed.txt\n')
+        self.assertEqual(self.run_runner("--builds-only").returncode, 4)
+        self.assertIn("Source stability: changed during verification", self.report())
+        self.assertIn("Overall execution: FAIL", self.report())
 
     def test_each_run_has_separate_logs(self):
         self.compiler()

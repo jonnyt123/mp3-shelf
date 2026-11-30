@@ -1,0 +1,18 @@
+{
+  "kind": "edit",
+  "lane": "downloads",
+  "parent": "f31326efe1227cebcbd19db90233495cfae04f6b",
+  "message": "Validate previous Spotify pagination origin before advancing collection",
+  "edits": [
+    {
+      "path": "ios/MP3Shelf/Services/SpotifyService.swift",
+      "before": "              let previous = URLComponents(url: current, resolvingAgainstBaseURL: false),\n              components.scheme?.lowercased() == \"https\",",
+      "after": "              let previous = URLComponents(url: current, resolvingAgainstBaseURL: false),\n              previous.scheme?.lowercased() == \"https\",\n              previous.host?.lowercased() == \"api.spotify.com\",\n              previous.user == nil, previous.password == nil,\n              previous.port == nil || previous.port == 443,\n              previous.fragment == nil,\n              components.scheme?.lowercased() == \"https\","
+    },
+    {
+      "path": "ios/Tests/SpotifyRefreshTests.swift",
+      "before": "        let paddedPrevious = URL(string: \"https://api.spotify.com/v1/me/playlists?limit=050&offset=000\")!",
+      "after": "        for origin in [\"http://api.spotify.com\", \"https://example.com\", \"https://user@api.spotify.com\", \"https://api.spotify.com:444\"] {\n            let invalidPrevious = URL(string: origin + \"/v1/me/playlists?limit=50&offset=0\")!\n            do {\n                _ = try PlaylistHarness.safeNext(\"https://api.spotify.com/v1/me/playlists?limit=50&offset=50\", for: invalidPrevious, returnedItems: 0)\n                preconditionFailure(\"Invalid previous origin accepted\")\n            } catch {}\n        }\n        let fragmentPrevious = URL(string: \"https://api.spotify.com/v1/me/playlists?limit=50&offset=0#fragment\")!\n        do {\n            _ = try PlaylistHarness.safeNext(\"https://api.spotify.com/v1/me/playlists?limit=50&offset=50\", for: fragmentPrevious, returnedItems: 0)\n            preconditionFailure(\"Previous fragment accepted\")\n        } catch {}\n        let paddedPrevious = URL(string: \"https://api.spotify.com/v1/me/playlists?limit=050&offset=000\")!"
+    }
+  ]
+}

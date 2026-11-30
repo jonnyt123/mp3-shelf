@@ -107,7 +107,186 @@ enum SourceDiscoveryJobTests {
         verifyDiscovery(invalid.isEmpty && invalidCalls.isEmpty, "no admitted AAC format means no network probe")
     }
 
+    private static func verifyProviderCircuit() {
+        var solverCircuit = RecordingProviderCircuit()
+        verifyDiscovery(solverCircuit.recordCompatibilityFailure(at: 100, immediate: true) == .coolingDown &&
+                        !solverCircuit.mayAttempt(at: 399) && solverCircuit.mayAttempt(at: 400),
+                        "typed solver failure opens the shared circuit without a second expensive lookup")
+        var circuit = RecordingProviderCircuit()
+        verifyDiscovery(circuit.mayAttempt(at: 100), "new provider circuit allows resolution")
+        verifyDiscovery(circuit.recordCompatibilityFailure(at: 100) == .suspected &&
+                        circuit.mayAttempt(at: 101), "single structural failure does not block the provider")
+        verifyDiscovery(circuit.recordCompatibilityFailure(at: 101) == .coolingDown &&
+                        !circuit.mayAttempt(at: 400) && circuit.mayAttempt(at: 401),
+                        "second structural failure opens a five-minute circuit")
+        verifyDiscovery(circuit.recordCompatibilityFailure(at: 401) == .coolingDown &&
+                        !circuit.mayAttempt(at: 700) && circuit.mayAttempt(at: 701),
+                        "failed recovery probe reopens the circuit")
+        circuit.recordSuccess()
+        verifyDiscovery(circuit.mayAttempt(at: 402) &&
+                        circuit.recordCompatibilityFailure(at: 402) == .suspected,
+                        "successful resolution resets circuit history")
+        verifyDiscovery(circuit.recordCompatibilityFailure(at: 523) == .suspected,
+                        "old structural failures do not accumulate")
+        for reason in ["regexMatchError", "htmlParseError", "extractError"] {
+            verifyDiscovery(RecordingProviderCircuit.isStructuralFailure(reason), "structural failure: " + reason)
+        }
+        for reason in ["videoPrivate", "videoUnavailable", "videoAgeRestricted", "membersOnly",
+                       "liveStreamError", "maxRetriesExceeded", "videoRegionBlocked"] {
+            verifyDiscovery(!RecordingProviderCircuit.isStructuralFailure(reason), "not a structural failure: " + reason)
+        }
+        let outage = RecordingProviderCompatibilityFailure.coolingDown
+        verifyDiscovery(SourceLookupRetryPolicy.failureToRetry(outage, hasCandidates: true) == nil,
+                        "a usable independent fallback takes precedence over a provider outage")
+        verifyDiscovery((SourceLookupRetryPolicy.failureToRetry(outage, hasCandidates: false)
+                        as? RecordingProviderCompatibilityFailure) == .coolingDown,
+                        "no fallback preserves the typed outage for playlist pause")
+    }
+
+    private static func verifyPersistentProviderRecovery() throws {
+        let now = Date(timeIntervalSince1970: 1_700_000_000)
+        let wishes = [
+            PlaylistWish(title: "Saved", artist: "Artist", album: "", spotifyURL: nil, durationSeconds: 180),
+            PlaylistWish(title: "Pending", artist: "Artist", album: "", spotifyURL: nil, durationSeconds: 181)
+        ]
+        var job = SourceDiscoveryJob(playlistID: UUID(), wishes: wishes)
+        job.record(.queued)
+        _ = job.reserveWebSearch(for: wishes[1].id)
+        job.recordTransientFailure("Earlier timeout", at: now)
+        job.deferProviderRecovery(at: now)
+        let deadline = now.addingTimeInterval(300)
+        verifyDiscovery(!job.isPaused && job.nextIndex == 1 && job.queued == 1 &&
+                        job.transientFailureCount == 1 && job.nextLookupAt == deadline,
+                        "provider cooldown preserves cursor, queued transfers and network retry budget")
+        let stored = try JSONEncoder().encode(job)
+        job = try JSONDecoder().decode(SourceDiscoveryJob.self, from: stored)
+        verifyDiscovery(job.providerRecoveryCount == 1 && job.providerRetryAt == deadline &&
+                        job.webSearchWishIDs == [wishes[1].id] &&
+                        !job.prepareLookup(at: deadline.addingTimeInterval(-1)),
+                        "provider recovery deadline and search reservations survive restart")
+        verifyDiscovery(BackgroundDiscoveryPolicy.earliestUsefulDate(for: [job], at: now) == deadline &&
+                        !BackgroundDiscoveryPolicy.canProcess(onWiFi: true, job: job, at: now),
+                        "background scheduler honors provider cooldown")
+        job.isPaused = true
+        verifyDiscovery(!job.prepareLookup(at: deadline) &&
+                        !BackgroundDiscoveryPolicy.hasPending([job]),
+                        "explicit pause blocks automatic recovery after deadline")
+        job.resumeAfterUserRequest()
+        verifyDiscovery(!job.isPaused && !job.prepareLookup(at: now) &&
+                        job.prepareLookup(at: deadline),
+                        "manual resume cannot bypass persisted cooldown")
+        for attempt in 1...SourceDiscoveryJob.maxAutomaticProviderRecoveries {
+            job.deferProviderRecovery(at: deadline.addingTimeInterval(Double(attempt) * 300))
+            verifyDiscovery(!job.isPaused && job.providerRecoveryCount == attempt,
+                            "bounded automatic provider recovery remains pending")
+        }
+        job.deferProviderRecovery(at: deadline.addingTimeInterval(1200))
+        verifyDiscovery(job.isPaused && job.nextIndex == 1 && job.failed == 0 &&
+                        job.unavailable == 0 && job.queued == 1,
+                        "exhausted provider recovery pauses without discarding a recording")
+        job.resumeAfterUserRequest()
+        verifyDiscovery(job.providerRecoveryCount == nil && !job.isPaused &&
+                        !job.prepareLookup(at: deadline.addingTimeInterval(1200)),
+                        "explicit retry resets only recovery budget, not provider deadline")
+        job.record(.queued)
+        verifyDiscovery(job.isComplete && job.providerRetryAt == nil && job.providerRecoveryCount == nil,
+                        "successful progress clears provider recovery bookkeeping")
+        var restored = RecordingProviderCircuit()
+        restored.restoreCooldown(until: deadline, now: now.addingTimeInterval(60), uptime: 10)
+        verifyDiscovery(!restored.mayAttempt(at: 249) && restored.mayAttempt(at: 250),
+                        "relaunch restores only remaining monotonic cooldown")
+        var expired = RecordingProviderCircuit()
+        expired.restoreCooldown(until: deadline, now: deadline, uptime: 10)
+        verifyDiscovery(expired.mayAttempt(at: 10), "expired persisted cooldown is not restored")
+        var skewed = RecordingProviderCircuit()
+        skewed.restoreCooldown(until: now.addingTimeInterval(86_400), now: now, uptime: 10)
+        verifyDiscovery(!skewed.mayAttempt(at: 309) && skewed.mayAttempt(at: 310),
+                        "wall clock skew cannot restore an unbounded provider cooldown")
+        var legacy = try JSONSerialization.jsonObject(with: stored) as! [String: Any]
+        legacy.removeValue(forKey: "providerRetryAt")
+        legacy.removeValue(forKey: "providerRecoveryCount")
+        let old = try JSONDecoder().decode(SourceDiscoveryJob.self,
+            from: JSONSerialization.data(withJSONObject: legacy))
+        verifyDiscovery(old.providerRetryAt == nil && old.providerRecoveryCount == nil &&
+                        old.nextIndex == 1, "legacy checkpoints decode without provider recovery fields")
+    }
+
+    private static func verifyPrivateWorkerPolling() throws {
+        let now = Date(timeIntervalSince1970: 1_700_000_000)
+        let first = PlaylistWish(title: "First", artist: "Artist", album: "", spotifyURL: nil, durationSeconds: 180)
+        let second = PlaylistWish(title: "Second", artist: "Artist", album: "", spotifyURL: nil, durationSeconds: 181)
+        var job = SourceDiscoveryJob(playlistID: UUID(), wishes: [first, second])
+        verifyDiscovery(job.deferPrivateWorkerPoll(at: now), "worker pending schedules a per-song retry")
+        verifyDiscovery(job.nextIndex == 0 && job.transientFailureCount == nil && job.nextLookupAt == nil,
+                        "pending worker job does not consume general retry budget or block a ready song")
+        job = try JSONDecoder().decode(SourceDiscoveryJob.self, from: JSONEncoder().encode(job))
+        verifyDiscovery(job.prepareLookup(at: now) && job.currentWish?.id == second.id,
+                        "ready song overtakes persisted pending worker job")
+        job.record(.queued)
+        verifyDiscovery(!job.prepareLookup(at: now) &&
+                        job.nextLookupAt == now.addingTimeInterval(30),
+                        "pending worker job waits for its own deadline")
+        verifyDiscovery(job.prepareLookup(at: now.addingTimeInterval(30)) &&
+                        job.currentWish?.id == first.id, "worker wish resumes after deadline")
+        for attempt in 1..<SourceDiscoveryJob.maxPrivateWorkerPolls {
+            verifyDiscovery(job.deferPrivateWorkerPoll(at: now.addingTimeInterval(Double(attempt) * 30)),
+                            "worker polling is bounded independently")
+        }
+        verifyDiscovery(!job.deferPrivateWorkerPoll(at: now.addingTimeInterval(600)),
+                        "exhausted worker polling returns to fallback path")
+        job.record(.queued)
+        verifyDiscovery(job.isComplete && job.privateWorkerPollCounts == nil,
+                        "finished worker wish clears polling checkpoint")
+    }
+
+    private static func verifyCheckpointStorageFailure() {
+        let wish = PlaylistWish(title: "Song", artist: "Artist", album: "Album", spotifyURL: nil, durationSeconds: 180)
+        let original = SourceDiscoveryJob(playlistID: UUID(), wishes: [wish])
+        let other = SourceDiscoveryJob(playlistID: UUID(), wishes: [wish])
+        var proposed = original
+        verifyDiscovery(proposed.reserveWebSearch(for: wish.id), "web request reserved in proposed checkpoint")
+        var writes = 0
+        let failed = SourceDiscoveryCheckpointPolicy.commit(proposed, at: 0, in: [original, other]) { _ in
+            writes += 1
+            throw NSError(domain: "CheckpointFixture", code: 1)
+        }
+        verifyDiscovery(!failed.saved && writes == 1 && failed.jobs[0].isPaused,
+                        "failed checkpoint pauses lookup rather than authorizing a request")
+        verifyDiscovery(failed.jobs[0].webSearchWishIDs == original.webSearchWishIDs &&
+                        failed.jobs[0].nextIndex == original.nextIndex && failed.jobs[1] == other,
+                        "failed storage retains committed cursor, search budget and unrelated jobs")
+        let success = SourceDiscoveryCheckpointPolicy.commit(proposed, at: 0, in: [original, other]) { updated in
+            writes += 1
+            verifyDiscovery(updated == [proposed, other], "writer receives complete proposed snapshot")
+        }
+        verifyDiscovery(success.saved && success.jobs == [proposed, other] && writes == 2,
+                        "successful durable write authorizes the proposed checkpoint")
+        let stale = SourceDiscoveryCheckpointPolicy.commit(proposed, at: 1, in: [original, other]) { _ in
+            writes += 1
+        }
+        verifyDiscovery(!stale.saved && stale.jobs == [original, other] && writes == 2,
+                        "stale playlist index cannot overwrite another job")
+        var paused = proposed
+        paused.isPaused = true
+        paused.deferProviderRecovery()
+        var resumed = paused
+        resumed.resumeAfterUserRequest()
+        verifyDiscovery(!resumed.isPaused, "manual resume proposes an unpaused checkpoint")
+        let resumeFailure = SourceDiscoveryCheckpointPolicy.commit(resumed, at: 0, in: [paused, other]) { _ in
+            throw NSError(domain: "CheckpointFixture", code: 2)
+        }
+        verifyDiscovery(!resumeFailure.saved && resumeFailure.jobs[0].isPaused &&
+                        resumeFailure.jobs[0].webSearchWishIDs == paused.webSearchWishIDs &&
+                        resumeFailure.jobs[1] == other,
+                        "failed manual resume stays paused without losing search reservations")
+
+    }
+
     @MainActor static func main() async throws {
+        verifyCheckpointStorageFailure()
+        verifyProviderCircuit()
+        try verifyPrivateWorkerPolling()
+        try verifyPersistentProviderRecovery()
         try await verifyRecordingStreamFallbacks()
         verifyDiscovery(AudioDownloadDiagnostics.maySearchForAnotherSource(
             reason: AudioDownloadDiagnostics.http(403), recordedAdvice: nil),
@@ -616,6 +795,16 @@ enum SourceDiscoveryJobTests {
             BackgroundTransferProgressPolicy.shouldPublish(
                 received: 250, total: -1, previousReceived: 50_000),
             "finished downloads and restarted transfers always refresh progress")
+        for status in [401, 403] {
+            verifyDiscovery(BackgroundTransferRetryPolicy.isPrivateWorkerAuthorizationFailure(
+                status: status, isPrivateWorker: true), "private worker authorization failure is distinct")
+            verifyDiscovery(!BackgroundTransferRetryPolicy.isPrivateWorkerAuthorizationFailure(
+                status: status, isPrivateWorker: false), "catalog authorization behavior is unchanged")
+        }
+        for status in [200, 404, 409, 429, 503] {
+            verifyDiscovery(!BackgroundTransferRetryPolicy.isPrivateWorkerAuthorizationFailure(
+                status: status, isPrivateWorker: true), "non-authorization response retains normal recovery")
+        }
         verifyDiscovery(BackgroundTransferRetryPolicy.delay(afterFailure: 1) == 45,
                         "first interrupted background transfer is delayed")
         verifyDiscovery(BackgroundTransferRetryPolicy.delay(afterFailure: 2) == 150 &&

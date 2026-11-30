@@ -1,0 +1,13 @@
+{
+  "kind": "edit",
+  "lane": "ux",
+  "parent": "5fd735e7acabe7073e61a81e197bfacbd338b7fa",
+  "message": "Expose playback error messages as VoiceOver navigation headings",
+  "edits": [
+    {
+      "path": "ios/MP3Shelf/Views/MainView.swift",
+      "before": "                Text(message).font(.callout).fixedSize(horizontal: false, vertical: true)\n                ViewThatFits(in: .horizontal) {",
+      "after": "                Text(message)\n                    .font(.callout)\n                    .fixedSize(horizontal: false, vertical: true)\n                    .accessibilityAddTraits(.isHeader)\n                ViewThatFits(in: .horizontal) {"
+    }
+  ]
+}

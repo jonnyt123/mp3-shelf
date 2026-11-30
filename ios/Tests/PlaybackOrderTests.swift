@@ -156,6 +156,16 @@ struct PlaybackOrderTests {
         assert(order.next(automatic: true, loop: .off) == recovery[0])
         assert(order.next(automatic: true, loop: .off) == nil)
 
+        // Repeated explicit selections and Back must preserve immediate forward order.
+        order.reset(queue: Array(songs.prefix(4)), current: songs[0], shuffled: true)
+        order.select(songs[1])
+        order.select(songs[2])
+        assert(order.previous(loop: .off) == songs[1])
+        assert(order.previous(loop: .off) == songs[0])
+        assert(order.upcomingIDs(limit: 2, loop: .off) == [songs[1], songs[2]])
+        assert(order.next(automatic: true, loop: .off) == songs[1])
+        assert(order.next(automatic: true, loop: .off) == songs[2])
+
         // Pruning intervening history must not make Back select the current song.
         order.reset(queue: Array(songs.prefix(3)), current: songs[0], shuffled: true)
         order.select(songs[1])
@@ -200,6 +210,57 @@ struct PlaybackOrderTests {
         assert(order.upcomingIDs(limit: 1, loop: .off).isEmpty)
         assert(order.upcomingIDs(limit: 1, loop: .all) == [songs[0]])
         assert(order.next(automatic: true, loop: .all) == songs[0])
+
+        // Repeat All must preview the exact next shuffled cycle, not source order.
+        order.reset(queue: songs, current: songs[0], shuffled: true)
+        for _ in 1..<songs.count { _ = order.next(automatic: true, loop: .off) }
+        let boundary = order.currentID!
+        let removed = songs.first { $0 != boundary }!
+        order.retainAvailable(Set(songs.filter { $0 != removed }))
+        let preview = order.upcomingIDs(limit: 10, loop: .all)
+        assert(preview.count == songs.count - 2)
+        assert(!preview.contains(boundary) && !preview.contains(removed))
+        assert(order.upcomingIDs(limit: 10, loop: .off).isEmpty)
+        for expected in preview {
+            assert(order.next(automatic: true, loop: .all) == expected)
+        }
+        assert(order.next(automatic: true, loop: .off) == nil)
+
+        // Removing and explicitly re-adding a recording must not duplicate it in the next cycle.
+        for removeFromCatalog in [false, true] {
+            order.reset(queue: songs, current: songs[0], shuffled: true)
+            if removeFromCatalog {
+                order.retainAvailable(Set(songs.filter { $0 != songs[1] }))
+            } else {
+                assert(order.removeUpcoming(songs[1]))
+            }
+            order.select(songs[1])
+            while order.next(automatic: true, loop: .off) != nil {}
+            let nextCycle = order.upcomingIDs(limit: 20, loop: .all)
+            assert(nextCycle.count == songs.count - 1)
+            assert(Set(nextCycle).count == nextCycle.count)
+            assert(!nextCycle.contains(order.currentID!))
+            for expected in nextCycle {
+                assert(order.next(automatic: true, loop: .all) == expected)
+            }
+            assert(order.next(automatic: true, loop: .off) == nil)
+        }
+
+        // Recover a deleted current recording, then explicitly re-add it.
+        order.reset(queue: Array(songs.prefix(3)), current: songs[0], shuffled: true)
+        order.retainAvailable(Set([songs[1], songs[2]]))
+        assert(order.next(automatic: true, loop: .off) != nil)
+        assert(!order.queueIDs.contains(songs[0]))
+        order.select(songs[0])
+        while order.next(automatic: true, loop: .off) != nil {}
+        let recoveredCycle = order.upcomingIDs(limit: 10, loop: .all)
+        assert(recoveredCycle.count == 2)
+        assert(Set(recoveredCycle).count == 2)
+        assert(!recoveredCycle.contains(order.currentID!))
+        for expected in recoveredCycle {
+            assert(order.next(automatic: true, loop: .all) == expected)
+        }
+        assert(order.next(automatic: true, loop: .off) == nil)
 
         print("PASS PlaybackOrder: shuffle exhaustion, previews, history, repeat, manual controls, pruning, single-song")
     }

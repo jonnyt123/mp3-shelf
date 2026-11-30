@@ -389,6 +389,14 @@ struct PortableShelfArchiveTests {
         try FileManager.default.createDirectory(
             at: disguisedDirectory, withIntermediateDirectories: true)
         assert(LocalLibraryFileSafety.regularFile(named: "owned.mp3", in: ownedFolder) == ownedAudio)
+        assert(LocalLibraryFileSafety.availableAudioFile(named: "owned.mp3", in: ownedFolder) == ownedAudio)
+        let emptyAudio = ownedFolder.appendingPathComponent("empty-audio.mp3")
+        try Data().write(to: emptyAudio)
+        assert(LocalLibraryFileSafety.availableAudioFile(named: "empty-audio.mp3", in: ownedFolder) == nil)
+        try FileManager.default.removeItem(at: emptyAudio)
+        assert(LocalLibraryFileSafety.availableAudioFile(named: "empty-audio.mp3", in: ownedFolder) == nil)
+        assert(LocalLibraryFileSafety.availableAudioFile(named: "../owned.mp3", in: ownedFolder) == nil)
+
         for badName in ["../outside.mp3", "../../outside.mp3", "/tmp/outside.mp3",
                         "sub/owned.mp3", "sub\\owned.mp3", ".", "..", "",
                         "linked.mp3", "internal.mp3", "folder.mp3", "missing.mp3"] {
