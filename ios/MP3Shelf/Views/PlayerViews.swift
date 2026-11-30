@@ -230,6 +230,7 @@ struct NowPlayingView: View {
                     .font(.subheadline.weight(.semibold))
                     .frame(maxWidth: .infinity, minHeight: 44, alignment: .center)
                     .padding(.horizontal, 12)
+                    .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
             .premiumCard(radius: 16)
@@ -238,6 +239,7 @@ struct NowPlayingView: View {
                     .font(.subheadline.weight(.semibold))
                     .frame(maxWidth: .infinity, minHeight: 44, alignment: .center)
                     .padding(.horizontal, 12)
+                    .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
             .premiumCard(radius: 16)
