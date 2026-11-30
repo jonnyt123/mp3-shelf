@@ -40,6 +40,24 @@ enum BackgroundAudioURLPolicyTests {
                 fatalError("Safe public HTTPS URL was rejected: \(raw)")
             }
         }
+        // A promoted follower retains the same authorized, ordered alternatives
+        // as a normal leader, excluding the active URL and duplicate sources.
+        func source(_ raw: String, _ name: String) -> AudioCatalogMatch {
+            AudioCatalogMatch(downloadURL: URL(string: raw)!,
+                              itemURL: URL(string: "https://catalog.example.org/recording")!,
+                              licenseURL: nil, sourceName: name)
+        }
+        let current = source("https://media.example.org/current.mp3", "current")
+        let first = source("https://media.example.org/first.mp3", "first")
+        let second = source("https://media.example.org/second.mp3", "second")
+        let duplicate = source(first.downloadURL.absoluteString, "duplicate")
+        let forbidden = source("https://open.spotify.com/track/fixture", "forbidden")
+        let retained = BackgroundAudioDownloader.retainedAlternativeSources(
+            [current, first, forbidden, duplicate, second], excluding: current.downloadURL)
+        guard retained == [first, second],
+              BackgroundAudioDownloader.retainedAlternativeSources([], excluding: current.downloadURL).isEmpty
+        else { fatalError("Shared fallback retention must preserve order and authorized URLs") }
+        print("PASS: ordered and filtered background fallback sources")
         // A complete staged recording wins against late HTTP failures,
         // cancellation errors and progress-limit callbacks. A cancelled or
         // already imported ticket must not revive a stale staged file.

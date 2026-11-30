@@ -395,6 +395,12 @@ final class BackgroundAudioDownloader: NSObject, ObservableObject, URLSessionDow
         }
     }
 
+    nonisolated static func retainedAlternativeSources(_ alternatives: [AudioCatalogMatch], excluding currentURL: URL) -> [AudioCatalogMatch] {
+        AudioSourceFinder.uniqueDownloadSources(alternatives.filter {
+            $0.downloadURL != currentURL && Self.allowedDownloadURL($0.downloadURL)
+        })
+    }
+
     @discardableResult
     func enqueue(source: AudioCatalogMatch, requested: PlaylistWish, playlistID: UUID,
                  alternatives: [AudioCatalogMatch] = [], replacingRetry previousID: UUID? = nil) throws -> Bool {
@@ -421,6 +427,9 @@ final class BackgroundAudioDownloader: NSObject, ObservableObject, URLSessionDow
                 licensePage: source.licenseURL, provider: source.sourceName)
             follower.startedAt = .now
             follower.sharedLeaderID = leader.id
+            // Preserve the follower's independently verified alternatives so
+            // promotion after a leader cancellation can recover offline.
+            follower.alternativeSources = Self.retainedAlternativeSources(alternatives, excluding: source.downloadURL)
             var updated = tickets
             updated[follower.id] = follower
             try BackgroundTicketManifestPolicy.write(Array(updated.values), to: manifestURL)
@@ -435,9 +444,7 @@ final class BackgroundAudioDownloader: NSObject, ObservableObject, URLSessionDow
             downloadURL: source.downloadURL, sourcePage: source.itemURL,
             licensePage: source.licenseURL, provider: source.sourceName)
         ticket.startedAt = .now
-        ticket.alternativeSources = AudioSourceFinder.uniqueDownloadSources(
-            alternatives.filter { $0.downloadURL != source.downloadURL &&
-                Self.allowedDownloadURL($0.downloadURL) })
+        ticket.alternativeSources = Self.retainedAlternativeSources(alternatives, excluding: source.downloadURL)
         try startTransfer(ticket, replacing: previousID.map { ($0, "Replaced by manual retry") })
         return true
     }
