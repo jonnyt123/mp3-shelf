@@ -249,22 +249,28 @@ final class MusicLibrary: ObservableObject {
             do {
                 let record = try LocalAudioRecoveryRecord.read(journal, in: musicDirectory)
                 let candidate = record.track
-                // The old catalog may already contain this recording: a crash
-                // after its atomic write must not duplicate it on relaunch.
-                if let existing = tracks.first(where: { $0.id == candidate.id }) {
-                    guard existing.fileName == candidate.fileName else { continue }
-                    try? manager.removeItem(at: journal)
-                    continue
-                }
-                guard !LocalLibraryFileSafety.isReferenced(
-                    candidate.fileName, by: tracks.map(\.fileName)) else { continue }
-                let audio = try record.restorePublication(in: musicDirectory) { file in
+                let verifyAudio: (URL) -> Bool = { file in
                     guard let probe = try? AVAudioPlayer(contentsOf: file) else {
                         return false
                     }
                     return probe.duration.isFinite && probe.duration > 0 &&
                         abs(probe.duration - candidate.duration) <= 4
                 }
+                // A catalog entry alone does not prove its audio survived.
+                // Retain the journal until the existing file is validated
+                // or its original staging copy is safely republished.
+                if let existing = tracks.first(where: { $0.id == candidate.id }) {
+                    guard existing.fileName == candidate.fileName,
+                          !LocalLibraryFileSafety.isReferenced(candidate.fileName,
+                              by: tracks.filter { $0.id != candidate.id }.map(\.fileName)),
+                          try record.restorePublication(in: musicDirectory, verify: verifyAudio) != nil
+                    else { continue }
+                    try? manager.removeItem(at: journal)
+                    continue
+                }
+                guard !LocalLibraryFileSafety.isReferenced(
+                    candidate.fileName, by: tracks.map(\.fileName)) else { continue }
+                let audio = try record.restorePublication(in: musicDirectory, verify: verifyAudio)
                 guard audio != nil else { continue }
                 let updatedTracks = tracks + [candidate]
                 let updatedPlaylists = reconciledPlaylists(using: updatedTracks)
@@ -1312,7 +1318,7 @@ final class MusicLibrary: ObservableObject {
     func hasOfflineRecording(matching wish: PlaylistWish) -> Bool {
         refreshTrackIndexIfNeeded()
         return indexedByTitle.reusableTrack(for: wish, isAvailable: {
-            self.manager.fileExists(atPath: self.fileURL(for: $0).path)
+            LocalLibraryFileSafety.availableAudioFile(named: $0.fileName, in: self.musicDirectory) != nil
         }) != nil
     }
 
@@ -2156,7 +2162,9 @@ final class MusicLibrary: ObservableObject {
     private func reconciledPlaylists(using updatedTracks: [MusicTrack],
                                      from sourcePlaylists: [MusicPlaylist]? = nil) -> [MusicPlaylist] {
         let allTracksIndex = OfflineTrackIndex(tracks: updatedTracks)
-        let available = updatedTracks.filter { manager.fileExists(atPath: fileURL(for: $0).path) }
+        let available = updatedTracks.filter {
+            LocalLibraryFileSafety.availableAudioFile(named: $0.fileName, in: musicDirectory) != nil
+        }
         let availableIndex = OfflineTrackIndex(tracks: available)
         var updated = sourcePlaylists ?? playlists
         for index in updated.indices where !updated[index].sourceOrder.isEmpty {
