@@ -201,6 +201,13 @@ enum BackgroundTransferRetryPolicy {
         }
     }
 
+    /// A worker authorization failure is not evidence of a bad recording.
+    /// Renew a scoped capability on 401, but do not rediscover the same song
+    /// when the bounded renewal budget is exhausted or access is forbidden.
+    static func isPrivateWorkerAuthorizationFailure(status: Int, isPrivateWorker: Bool) -> Bool {
+        isPrivateWorker && (status == 401 || status == 403)
+    }
+
     static func isTemporaryHTTP(_ statusCode: Int) -> Bool {
         [408, 429, 500, 502, 503, 504].contains(statusCode)
     }
