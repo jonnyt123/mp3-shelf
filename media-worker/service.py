@@ -96,12 +96,17 @@ class Jobs:
         asset_id = identifier(asset_id)
         manifest = self.assets / (asset_id + ".json")
         source = self.assets / (asset_id + ".audio")
-        if (manifest.is_symlink() or source.is_symlink() or not manifest.is_file()
-                or not source.is_file() or manifest.stat().st_size > MAX_JSON
-                or not 0 < source.stat().st_size <= MAX_BYTES):
-            raise RequestError(404, "approved asset not found")
         try:
-            metadata = json.loads(manifest.read_text("utf-8"))
+            if (manifest.is_symlink() or source.is_symlink() or not manifest.is_file()
+                    or not source.is_file() or manifest.stat().st_size > MAX_JSON
+                    or not 0 < source.stat().st_size <= MAX_BYTES):
+                raise RequestError(404, "approved asset not found")
+            # The manifest can change after stat; bound the actual read too.
+            with manifest.open("rb") as stream:
+                raw = stream.read(MAX_JSON + 1)
+            if len(raw) > MAX_JSON:
+                raise ValueError()
+            metadata = json.loads(raw.decode("utf-8"))
             if set(metadata) != {"title", "artist", "album", "duration", "sha256"}:
                 raise ValueError()
             for field in ("title", "artist", "album"):
@@ -115,6 +120,8 @@ class Jobs:
                 raise ValueError()
             if not isinstance(metadata["sha256"], str) or not re.fullmatch("[0-9a-f]{64}", metadata["sha256"]):
                 raise ValueError()
+        except OSError:
+            raise RequestError(503, "approved asset temporarily inaccessible") from None
         except (ValueError, TypeError, KeyError, UnicodeError, OverflowError):
             raise RequestError(422, "invalid approved asset manifest") from None
         return source, metadata
