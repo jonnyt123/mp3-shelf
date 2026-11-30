@@ -865,6 +865,11 @@ private struct SpotifyPlaylistItem: Decodable {
                   }) else { return nil }
             return candidate
         }
+        // An explicitly blocked track envelope must not be hidden by a
+        // playable alternate projection. Episodes and absent entries still
+        // permit fallback; contradictory track availability does not.
+        if let item, item.type == "track", item.is_local == true || item.is_playable == false { return nil }
+        if let track, track.type == "track", track.is_local == true || track.is_playable == false { return nil }
         let primary = valid(item)
         let legacy = valid(track)
         guard let primary else { return legacy }

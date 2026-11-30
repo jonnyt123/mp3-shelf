@@ -23,6 +23,15 @@ for key in ["is_local", "is_playable"] {
 check(gate.contains("candidate.is_local != true"), "local-only entries cannot auto-match")
 check(gate.contains("candidate.is_playable != false"), "explicitly unavailable entries cannot auto-match")
 check(gate.contains("candidate.type == \"track\""), "podcasts remain excluded")
+// Both availability vetoes must run before either valid-envelope fallback.
+for envelope in ["item", "track"] {
+    let veto = "if let \(envelope), \(envelope).type == \"track\", \(envelope).is_local == true || \(envelope).is_playable == false { return nil }"
+    guard let vetoRange = gate.range(of: veto),
+          let fallbackRange = gate.range(of: "guard let primary else { return legacy }") else {
+        fatalError("Missing availability veto or fallback for " + envelope)
+    }
+    check(vetoRange.lowerBound < fallbackRange.lowerBound, "explicitly blocked \(envelope) cannot be bypassed by alternate track")
+}
 let fixtures: [(String, Bool)] = [
     (#"{"is_local":true,"is_playable":true}"#, false),
     (#"{"is_local":false,"is_playable":false}"#, false),
