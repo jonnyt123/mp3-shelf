@@ -1,7 +1,7 @@
 import sqlite3
 import unittest
 
-from worker_policy import CACHE_IDLE_SECONDS, expired_ids, has_capacity, migrate, may_claim
+from worker_policy import CACHE_IDLE_SECONDS, expired_ids, has_capacity, migrate, may_claim, next_queued
 
 
 class CachePolicyTests(unittest.TestCase):
@@ -33,6 +33,20 @@ class CachePolicyTests(unittest.TestCase):
         self.assertEqual(expired_ids(self.db, self.now), ['failed', 'old'])
         self.db.execute("UPDATE jobs SET last_access=? WHERE id='old'", (self.now,))
         self.assertEqual(expired_ids(self.db, self.now), ['failed'])
+
+    def test_next_queued_is_fifo_and_deterministic(self):
+        self.assertIsNone(next_queued(self.db))
+        self.insert("z", "queued", self.now)
+        self.insert("a", "queued", self.now)
+        self.insert("older", "queued", self.now)
+        self.db.execute("UPDATE jobs SET created=-1 WHERE id='older'")
+        self.assertEqual(next_queued(self.db)[0], "older")
+        self.db.execute("UPDATE jobs SET state='running' WHERE id='older'")
+        self.assertEqual(next_queued(self.db)[0], "a")
+        self.db.execute("UPDATE jobs SET state='ready' WHERE id='a'")
+        self.assertEqual(next_queued(self.db)[0], "z")
+        self.db.execute("UPDATE jobs SET state='failed' WHERE id='z'")
+        self.assertIsNone(next_queued(self.db))
 
     def test_parallel_storage_reservations(self):
         def allowed(stored=100, free=900):
