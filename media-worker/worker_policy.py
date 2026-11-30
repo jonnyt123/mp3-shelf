@@ -14,6 +14,7 @@ def migrate(conn: sqlite3.Connection, now: float) -> None:
         conn.execute("ALTER TABLE jobs ADD COLUMN artifact_sha256 TEXT")
     conn.execute("UPDATE jobs SET last_access=? WHERE last_access IS NULL", (now,))
     conn.execute("CREATE INDEX IF NOT EXISTS jobs_state_access ON jobs(state,last_access)")
+    conn.execute("CREATE INDEX IF NOT EXISTS jobs_state_created ON jobs(state,created,id)")
 
 
 def has_capacity(conn: sqlite3.Connection, maximum: int = MAX_STORED,
@@ -36,3 +37,8 @@ def may_claim(conn: sqlite3.Connection, *, workers: int, stored_bytes: int,
     running = conn.execute("SELECT count(*) FROM jobs WHERE state='running'").fetchone()[0]
     required = (running + 1) * reservation
     return running < workers and stored_bytes + required <= quota and free_bytes >= required
+
+
+def next_queued(conn: sqlite3.Connection):
+    """Select deterministically before doing filesystem quota work; caller holds the write transaction."""
+    return conn.execute("SELECT * FROM jobs WHERE state='queued' ORDER BY created,id LIMIT 1").fetchone()
