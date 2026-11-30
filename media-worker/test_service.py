@@ -190,6 +190,50 @@ class ServiceTests(unittest.TestCase):
         (self.assets / (str(uuid.uuid4()) + ".json")).write_text("{}")
         self.assertEqual(self.call("/v1/match", "POST", body)[0], 503)
 
+    def test_inventory_read_failure_returns_retryable_response(self):
+        manifest = self.assets / (self.asset_id + ".json")
+        original_open = Path.open
+
+        def unavailable(path, *args, **kwargs):
+            if path == manifest:
+                raise PermissionError("fixture")
+            return original_open(path, *args, **kwargs)
+
+        recording = {k: v for k, v in self.metadata.items() if k != "sha256"}
+        with patch.object(Path, "open", unavailable):
+            self.assertEqual(self.call("/v1/match", "POST",
+                                      {"recording": recording, "output": "mp3"})[0], 503)
+            self.assertEqual(self.call("/v1/jobs", "POST",
+                                      {"asset_id": self.asset_id, "output": "mp3"})[0], 503)
+        with self.jobs.db() as conn:
+            self.assertEqual(conn.execute("SELECT count(*) FROM jobs").fetchone()[0], 0)
+        self.assertEqual(self.call("/v1/match", "POST",
+                                  {"recording": recording, "output": "mp3"})[0], 202)
+
+    def test_manifest_growth_after_stat_is_rejected(self):
+        from io import BytesIO
+        from service import MAX_JSON
+        manifest = self.assets / (self.asset_id + ".json")
+        original_open = Path.open
+        reads = []
+
+        class GrowingManifest(BytesIO):
+            def read(self, size=-1):
+                reads.append(size)
+                return super().read(size)
+
+        def grown(path, *args, **kwargs):
+            if path == manifest:
+                return GrowingManifest(b"x" * (MAX_JSON + 100))
+            return original_open(path, *args, **kwargs)
+
+        with patch.object(Path, "open", grown):
+            self.assertEqual(self.call("/v1/jobs", "POST",
+                                      {"asset_id": self.asset_id, "output": "mp3"})[0], 422)
+        self.assertEqual(reads, [MAX_JSON + 1])
+        with self.jobs.db() as conn:
+            self.assertEqual(conn.execute("SELECT count(*) FROM jobs").fetchone()[0], 0)
+
     def test_match_rejects_manifest_changed_before_admission(self):
         recording = {k: v for k, v in self.metadata.items() if k != "sha256"}
         original_asset = self.jobs.asset
