@@ -190,6 +190,49 @@ class ServiceTests(unittest.TestCase):
         (self.assets / (str(uuid.uuid4()) + ".json")).write_text("{}")
         self.assertEqual(self.call("/v1/match", "POST", body)[0], 503)
 
+    def test_match_rejects_manifest_changed_before_admission(self):
+        recording = {k: v for k, v in self.metadata.items() if k != "sha256"}
+        original_asset = self.jobs.asset
+        calls = 0
+
+        def changing_asset(asset_id):
+            nonlocal calls
+            calls += 1
+            if calls == 2:
+                manifest = self.assets / (self.asset_id + ".json")
+                manifest.write_text(json.dumps(dict(self.metadata, title="Different recording")))
+            return original_asset(asset_id)
+
+        with patch.object(self.jobs, "asset", side_effect=changing_asset):
+            self.assertEqual(self.call("/v1/match", "POST",
+                                      {"recording": recording, "output": "mp3"})[0], 409)
+        with self.jobs.db() as conn:
+            self.assertEqual(conn.execute("SELECT count(*) FROM jobs").fetchone()[0], 0)
+        (self.assets / (self.asset_id + ".json")).write_text(json.dumps(self.metadata))
+        self.assertEqual(self.call("/v1/match", "POST",
+                                  {"recording": recording, "output": "mp3"})[0], 202)
+
+    def test_recovery_isolates_unreadable_artifact(self):
+        first, second = self.submit(), self.submit("mp3")
+        self.assertTrue(self.jobs.work_once())
+        self.assertTrue(self.jobs.work_once())
+        first_path = self.jobs.artifact(first["id"])
+        second_path = self.jobs.artifact(second["id"])
+        expected = second_path.read_bytes()
+
+        def flaky_digest(path):
+            if path == first_path:
+                raise PermissionError("fixture")
+            return digest(path)
+
+        restarted = Jobs(self.root / "data", self.assets)
+        with patch("service.digest", side_effect=flaky_digest):
+            restarted.recover()
+        self.assertEqual(restarted.status(first["id"])["state"], "failed")
+        self.assertEqual(restarted.status(second["id"])["state"], "ready")
+        self.assertEqual(restarted.artifact(second["id"]).read_bytes(), expected)
+        self.assertTrue(first_path.exists())
+
     def test_idle_cache_expiration_and_active_job_protection(self):
         from worker_policy import CACHE_IDLE_SECONDS
         import time
