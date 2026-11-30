@@ -697,7 +697,8 @@ final class BackgroundAudioDownloader: NSObject, ObservableObject, URLSessionDow
     /// New task/ticket IDs also prevent stale callbacks from older attempts
     /// from mutating the live download.
     private func retryTemporaryTransfer(_ id: UUID, reason: String,
-                                        connectivityInterruption: Bool = false) {
+                                        connectivityInterruption: Bool = false,
+                                        allowAlternativeOnExhaustion: Bool = true) {
         reconcileAlreadyStoredDownloads()
         guard let previous = tickets[id], previous.status == .queued else { return }
         guard Self.allowedDownloadURL(previous.downloadURL) else {
@@ -714,7 +715,8 @@ final class BackgroundAudioDownloader: NSObject, ObservableObject, URLSessionDow
         } else {
             guard let allowedDelay = BackgroundTransferRetryPolicy.delay(
                 afterFailure: nextServerAttempt) else {
-                setFailed(id, reason: "\(reason) (automatic retries exhausted)")
+                setFailed(id, reason: "\(reason) (automatic retries exhausted)",
+                          allowAlternative: allowAlternativeOnExhaustion)
                 return
             }
             delay = allowedDelay
@@ -1272,14 +1274,22 @@ final class BackgroundAudioDownloader: NSObject, ObservableObject, URLSessionDow
                     // A deferred daemon task may outlive its 24-hour capability.
                     // Rebuild a scoped request through the existing bounded retry
                     // path; never fall back to the permanent bearer.
-                    let expiredWorkerCredential = http.statusCode == 401 &&
-                        self.tickets[id]?.isPrivateWorker == true
-                    if self.tickets[id]?.isPrivateWorker == true && [404, 409].contains(http.statusCode) {
+                    let isPrivateWorker = self.tickets[id]?.isPrivateWorker == true
+                    let workerAuthorizationFailure = BackgroundTransferRetryPolicy.isPrivateWorkerAuthorizationFailure(
+                        status: http.statusCode, isPrivateWorker: isPrivateWorker)
+                    if isPrivateWorker && [404, 409].contains(http.statusCode) {
                         // Re-enter bounded discovery rather than repeatedly
                         // downloading an evicted or invalid server job.
                         self.setFailed(id, reason: "Private worker artifact unavailable; rediscover recording",
                                        allowAlternative: true)
-                    } else if expiredWorkerCredential || BackgroundTransferRetryPolicy.isTemporaryHTTP(http.statusCode) {
+                    } else if workerAuthorizationFailure {
+                        let workerReason = "Private worker authorization failed. Check the worker connection and access token, then retry."
+                        if http.statusCode == 401 {
+                            self.retryTemporaryTransfer(id, reason: workerReason, allowAlternativeOnExhaustion: false)
+                        } else {
+                            self.setFailed(id, reason: workerReason, allowAlternative: false)
+                        }
+                    } else if BackgroundTransferRetryPolicy.isTemporaryHTTP(http.statusCode) {
                         self.retryTemporaryTransfer(id, reason: reason)
                     } else {
                         self.setFailed(id, reason: reason)
