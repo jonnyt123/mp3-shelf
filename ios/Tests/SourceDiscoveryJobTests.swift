@@ -239,7 +239,37 @@ enum SourceDiscoveryJobTests {
                         "finished worker wish clears polling checkpoint")
     }
 
+    private static func verifyCheckpointStorageFailure() {
+        let wish = PlaylistWish(title: "Song", artist: "Artist", album: "Album", spotifyURL: nil, durationSeconds: 180)
+        let original = SourceDiscoveryJob(playlistID: UUID(), wishes: [wish])
+        let other = SourceDiscoveryJob(playlistID: UUID(), wishes: [wish])
+        var proposed = original
+        verifyDiscovery(proposed.reserveWebSearch(for: wish.id), "web request reserved in proposed checkpoint")
+        var writes = 0
+        let failed = SourceDiscoveryCheckpointPolicy.commit(proposed, at: 0, in: [original, other]) { _ in
+            writes += 1
+            throw NSError(domain: "CheckpointFixture", code: 1)
+        }
+        verifyDiscovery(!failed.saved && writes == 1 && failed.jobs[0].isPaused,
+                        "failed checkpoint pauses lookup rather than authorizing a request")
+        verifyDiscovery(failed.jobs[0].webSearchWishIDs == original.webSearchWishIDs &&
+                        failed.jobs[0].nextIndex == original.nextIndex && failed.jobs[1] == other,
+                        "failed storage retains committed cursor, search budget and unrelated jobs")
+        let success = SourceDiscoveryCheckpointPolicy.commit(proposed, at: 0, in: [original, other]) { updated in
+            writes += 1
+            verifyDiscovery(updated == [proposed, other], "writer receives complete proposed snapshot")
+        }
+        verifyDiscovery(success.saved && success.jobs == [proposed, other] && writes == 2,
+                        "successful durable write authorizes the proposed checkpoint")
+        let stale = SourceDiscoveryCheckpointPolicy.commit(proposed, at: 1, in: [original, other]) { _ in
+            writes += 1
+        }
+        verifyDiscovery(!stale.saved && stale.jobs == [original, other] && writes == 2,
+                        "stale playlist index cannot overwrite another job")
+    }
+
     @MainActor static func main() async throws {
+        verifyCheckpointStorageFailure()
         verifyProviderCircuit()
         try verifyPrivateWorkerPolling()
         try verifyPersistentProviderRecovery()
