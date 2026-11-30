@@ -1,12 +1,13 @@
 #!/bin/bash
 # Local release evidence only; never signs or deploys.
 set -euo pipefail
-if [[ "$(uname -s)" != Darwin ]]; then
-  echo 'Full verification requires macOS with Xcode.' >&2
+MODE="${1:-full}"
+if [[ $# -gt 1 || ( $# -eq 1 && "$MODE" != --smoke && "$MODE" != --worker-only ) ]]; then
+  echo 'Use no arguments, --smoke, or --worker-only.' >&2
   exit 2
 fi
-if [[ $# -gt 1 || ( $# -eq 1 && "$1" != --smoke ) ]]; then
-  echo "Use no arguments or --smoke; partial native checks are not release evidence." >&2
+if [[ "$MODE" != --worker-only && "$(uname -s)" != Darwin ]]; then
+  echo 'Full verification requires macOS with Xcode; --worker-only is available separately.' >&2
   exit 2
 fi
 ROOT="$(cd -- "$(dirname -- "$0")/.." && pwd -P)"
@@ -21,9 +22,15 @@ if [[ -n "$(git status --porcelain --untracked-files=normal)" ]]; then
   echo 'Commit or stash local changes before exact-SHA verification.' >&2
   exit 2
 fi
-PY="$HOME/Library/Application Support/MP3 Shelf Worker/venv/bin/python"
+if [[ -n "${SHELF_WORKER_PYTHON:-}" ]]; then
+  PY="$(command -v -- "$SHELF_WORKER_PYTHON" || true)"
+elif [[ "$(uname -s)" == Darwin ]]; then
+  PY="$HOME/Library/Application Support/MP3 Shelf Worker/venv/bin/python"
+else
+  PY="$(command -v python3 || true)"
+fi
 if [[ ! -x "$PY" ]]; then
-  echo 'Run Install-and-Launch.command to prepare the private Python environment first.' >&2
+  echo 'Prepare the worker Python environment or set SHELF_WORKER_PYTHON to its executable.' >&2
   exit 2
 fi
 OUT="$ROOT/ios/build/local-release/worker-$(date -u +%Y%m%dT%H%M%SZ)-$$"
@@ -36,6 +43,7 @@ finish() {
   {
     echo '# MP3 Shelf combined local release evidence'
     echo "- Commit: $SHA"
+    echo "- Verification scope: $MODE"
     echo "- Worker regression suite: $WORKER"
     echo "- Native verification: $NATIVE"
     echo "- Exact checkout stability: $SOURCE"
@@ -54,11 +62,15 @@ else
   WORKER=FAIL
   exit 1
 fi
-if bash ios/scripts/verify-local-release.sh "$@" 2>&1 | tee "$OUT/native.log"; then
-  NATIVE=PASS
+if [[ "$MODE" == --worker-only ]]; then
+  NATIVE=NOT_RUN_WORKER_ONLY
 else
-  NATIVE=FAIL
-  exit 1
+  if bash ios/scripts/verify-local-release.sh "$@" 2>&1 | tee "$OUT/native.log"; then
+    NATIVE=PASS
+  else
+    NATIVE=FAIL
+    exit 1
+  fi
 fi
 if [[ "$(git rev-parse --verify HEAD)" != "$SHA" || -n "$(git status --porcelain --untracked-files=normal)" ]]; then
   SOURCE=CHANGED
