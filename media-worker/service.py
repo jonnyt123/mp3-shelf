@@ -148,17 +148,22 @@ class Jobs:
                 # An incomplete inventory cannot prove unique identity.
                 raise RequestError(503, "approved inventory needs operator review") from None
             if matching_recording(request, approved):
-                matches.append(asset_id)
+                matches.append((asset_id, approved))
                 if len(matches) > 1:
                     raise RequestError(409, "multiple approved recordings match")
         if not matches:
             raise RequestError(404, "no approved recording matches")
-        return self.submit(matches[0], output)
+        asset_id, matched_metadata = matches[0]
+        return self.submit(asset_id, output, expected_metadata=matched_metadata)
 
-    def submit(self, asset_id, output):
+    def submit(self, asset_id, output, *, expected_metadata=None):
         if output not in ("original", "mp3"):
             raise RequestError(400, "unsupported output")
         _, metadata = self.asset(asset_id)
+        # Do not admit a different recording if the operator changed the
+        # approved manifest between inventory matching and job submission.
+        if expected_metadata is not None and metadata != expected_metadata:
+            raise RequestError(409, "approved recording changed; repeat matching")
         serialized = json.dumps(metadata, sort_keys=True, ensure_ascii=True)
         key = hashlib.sha256((asset_id + ":" + output + ":" + serialized).encode()).hexdigest()
         self.evict_expired()
@@ -207,25 +212,28 @@ class Jobs:
     def status(self, job_id):
         return self.public(self.row(job_id))
 
+    def valid_artifact(self, row):
+        if row["suffix"] not in FORMATS.values():
+            return False
+        path = self.outputs / (row["id"] + row["suffix"])
+        try:
+            return bool(re.fullmatch("[0-9a-f]{64}", row["artifact_sha256"] or "")
+                        and not path.is_symlink() and path.is_file()
+                        and 0 < path.stat().st_size <= MAX_BYTES
+                        and digest(path) == row["artifact_sha256"])
+        except OSError:
+            return False
+
     def artifact(self, job_id):
         row = self.row(job_id)
         if row["state"] != "ready":
             raise RequestError(409, "audio not ready")
-        path = self.outputs / (row["id"] + (row["suffix"] or ""))
-        try:
-            valid = (row["suffix"] in FORMATS.values()
-                     and re.fullmatch("[0-9a-f]{64}", row["artifact_sha256"] or "")
-                     and not path.is_symlink() and path.is_file()
-                     and 0 < path.stat().st_size <= MAX_BYTES
-                     and digest(path) == row["artifact_sha256"])
-        except OSError:
-            valid = False
-        if not valid:
+        if not self.valid_artifact(row):
             with self.db() as conn:
                 conn.execute("UPDATE jobs SET state='failed', error=?, last_access=? WHERE id=? AND state='ready'",
                              (REPAIRABLE_CACHE, time.time(), job_id))
             raise RequestError(409, "cached audio needs regeneration")
-        return path
+        return self.outputs / (row["id"] + row["suffix"])
 
     def delete(self, job_id):
         with self.db() as conn:
@@ -288,11 +296,9 @@ class Jobs:
                     (self.outputs / (row["id"] + suffix)).unlink(missing_ok=True)
             conn.execute("UPDATE jobs SET state='queued', suffix=NULL WHERE state='running'")
             for row in conn.execute("SELECT id, suffix, artifact_sha256 FROM jobs WHERE state='ready'").fetchall():
-                path = self.outputs / (row["id"] + (row["suffix"] or ""))
-                if (row["suffix"] not in FORMATS.values() or path.is_symlink()
-                        or not path.is_file() or not 0 < path.stat().st_size <= MAX_BYTES
-                        or not re.fullmatch("[0-9a-f]{64}", row["artifact_sha256"] or "")
-                        or digest(path) != row["artifact_sha256"]):
+                # An unreadable artifact is a per-job failure, not a reason
+                # to prevent the entire private worker from starting.
+                if not self.valid_artifact(row):
                     conn.execute("UPDATE jobs SET state='failed', error=? WHERE id=?",
                                  (REPAIRABLE_CACHE, row["id"]))
 
