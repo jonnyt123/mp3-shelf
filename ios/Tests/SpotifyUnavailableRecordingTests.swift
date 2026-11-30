@@ -77,6 +77,12 @@ try verify("conflicting direct track IDs", track(["id":idA]), track(["id":idB]),
 try verify("direct ID agrees with alternate URL", track(["id":idA]), track(["external_urls":["spotify":"https://open.spotify.com/track/" + idA]]), true)
 try verify("direct ID conflicts with alternate URL", track(["id":idA]), track(["external_urls":["spotify":"https://open.spotify.com/track/" + idB]]), false)
 try verify("malformed direct ID is not agreement", track(["id":"bad"]), valid, false)
+try verify("single direct ID", track(["id":idA]), nil, true)
+try verify("single malformed direct ID", nil, track(["id":"bad"]), false)
+try verify("single matching ID and URL", track(["id":idA, "external_urls":["spotify":"https://open.spotify.com/track/" + idA]]), nil, true)
+try verify("single conflicting ID and URL", nil, track(["id":idA, "external_urls":["spotify":"https://open.spotify.com/track/" + idB]]), false)
+try verify("single ID with malformed URL", track(["id":idA, "external_urls":["spotify":"https://example.org/track/" + idA]]), nil, false)
+try verify("redacted contradictory alternate identity", valid, track(["name":"", "id":idA, "external_urls":["spotify":"https://open.spotify.com/track/" + idB]]), false)
 let blocked: [(String, [String: Any])] = [
     ("explicitly unplayable", ["is_playable":false]),
     ("local-only", ["is_local":true]),

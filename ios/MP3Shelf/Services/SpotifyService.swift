@@ -870,6 +870,19 @@ private struct SpotifyPlaylistItem: Decodable {
         // permit fallback; contradictory track availability does not.
         if let item, item.type == "track", item.is_local == true || item.is_playable == false { return nil }
         if let track, track.type == "track", track.is_local == true || track.is_playable == false { return nil }
+        // Validate direct IDs even when only one envelope is usable.
+        // A contradictory track must not authorize discovery via fallback.
+        func hasConsistentIdentity(_ candidate: SpotifyTrack?) -> Bool {
+            guard let candidate, candidate.type == "track", let id = candidate.id else { return true }
+            guard id.utf8.count == 22, id.utf8.allSatisfy({
+                (48...57).contains($0) || (65...90).contains($0) || (97...122).contains($0)
+            }) else { return false }
+            if let url = candidate.external_urls?.spotify {
+                return SpotifyTrackLinks.canonicalURL(url) == "https://open.spotify.com/track/\(id)"
+            }
+            return true
+        }
+        guard hasConsistentIdentity(item), hasConsistentIdentity(track) else { return nil }
         let primary = valid(item)
         let legacy = valid(track)
         guard let primary else { return legacy }
