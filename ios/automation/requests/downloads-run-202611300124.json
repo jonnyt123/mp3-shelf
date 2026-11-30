@@ -1,0 +1,22 @@
+{
+  "kind": "edit",
+  "lane": "downloads",
+  "parent": "a704ba6fb4737114a3aee5b0bff6a2a027389369",
+  "message": "Reject contradictory Spotify track availability across playlist envelopes",
+  "edits": [
+    {
+      "path": "ios/MP3Shelf/Services/SpotifyService.swift",
+      "before": "        let primary = valid(item)\n        let legacy = valid(track)\n        guard let primary else { return legacy }",
+      "after": "        // An explicitly blocked track envelope must not be hidden by a\n        // playable alternate projection. Episodes and absent entries still\n        // permit fallback; contradictory track availability does not.\n        if let item, item.type == \"track\", item.is_local == true || item.is_playable == false { return nil }\n        if let track, track.type == \"track\", track.is_local == true || track.is_playable == false { return nil }\n        let primary = valid(item)\n        let legacy = valid(track)\n        guard let primary else { return legacy }"
+    },
+    {
+      "path": "ios/Tests/SpotifyUnavailableRecordingTests.swift",
+      "before": "check(gate.contains(\"candidate.type == \\\"track\\\"\"), \"podcasts remain excluded\")",
+      "after": "check(gate.contains(\"candidate.type == \\\"track\\\"\"), \"podcasts remain excluded\")\n// Both availability vetoes must run before either valid-envelope fallback.\nfor envelope in [\"item\", \"track\"] {\n    let veto = \"if let \\(envelope), \\(envelope).type == \\\"track\\\", \\(envelope).is_local == true || \\(envelope).is_playable == false { return nil }\"\n    guard let vetoRange = gate.range(of: veto),\n          let fallbackRange = gate.range(of: \"guard let primary else { return legacy }\") else {\n        fatalError(\"Missing availability veto or fallback for \" + envelope)\n    }\n    check(vetoRange.lowerBound < fallbackRange.lowerBound, \"explicitly blocked \\(envelope) cannot be bypassed by alternate track\")\n}"
+    }
+  ],
+  "origin": {
+    "kind": "unattributed",
+    "slot": "202611300124"
+  }
+}
