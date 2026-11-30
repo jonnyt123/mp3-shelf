@@ -795,6 +795,16 @@ enum SourceDiscoveryJobTests {
             BackgroundTransferProgressPolicy.shouldPublish(
                 received: 250, total: -1, previousReceived: 50_000),
             "finished downloads and restarted transfers always refresh progress")
+        for status in [401, 403] {
+            verifyDiscovery(BackgroundTransferRetryPolicy.isPrivateWorkerAuthorizationFailure(
+                status: status, isPrivateWorker: true), "private worker authorization failure is distinct")
+            verifyDiscovery(!BackgroundTransferRetryPolicy.isPrivateWorkerAuthorizationFailure(
+                status: status, isPrivateWorker: false), "catalog authorization behavior is unchanged")
+        }
+        for status in [200, 404, 409, 429, 503] {
+            verifyDiscovery(!BackgroundTransferRetryPolicy.isPrivateWorkerAuthorizationFailure(
+                status: status, isPrivateWorker: true), "non-authorization response retains normal recovery")
+        }
         verifyDiscovery(BackgroundTransferRetryPolicy.delay(afterFailure: 1) == 45,
                         "first interrupted background transfer is delayed")
         verifyDiscovery(BackgroundTransferRetryPolicy.delay(afterFailure: 2) == 150 &&
