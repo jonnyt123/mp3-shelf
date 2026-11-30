@@ -1,0 +1,23 @@
+{
+  "kind": "edit",
+  "lane": "playback",
+  "parent": "98bca89ab89df87971d62c30a1e0ce1d03735883",
+  "message": "Avoid full queue allocation when sequential playback wraps",
+  "edits": [
+    {
+      "path": "ios/MP3Shelf/Models/PlaybackOrder.swift",
+      "before": "        } else if let first = playableIDs.first {\n            nextID = first",
+      "after": "        } else if let first = queueIDs.first, first != unavailableAnchor {\n            // At the final position, the first entry is playable unless it\n            // is the sole deleted anchor. Avoid filtering the entire queue.\n            nextID = first"
+    },
+    {
+      "path": "ios/Tests/PlaybackOrderTests.swift",
+      "before": "        // A deleted middle anchor advances directly to the next surviving ID.",
+      "after": "        // Manual wrapping and Repeat All must select the same first survivor.\n        for automatic in [false, true] {\n            order.reset(queue: libraryQueue, current: last, shuffled: false)\n            assert(order.next(automatic: automatic, loop: .all) == libraryQueue[0])\n            order.reset(queue: libraryQueue, current: last, shuffled: false)\n            order.retainAvailable(Set(libraryQueue.dropLast()))\n            assert(order.next(automatic: automatic, loop: .off) == libraryQueue[0])\n            assert(!order.queueIDs.contains(last))\n        }\n\n        // A deleted middle anchor advances directly to the next surviving ID."
+    }
+  ],
+  "origin": {
+    "kind": "scheduled",
+    "slot": "202611301012",
+    "runId": "6e53aa61-6120-8327-a3e3-3a294a899627"
+  }
+}
