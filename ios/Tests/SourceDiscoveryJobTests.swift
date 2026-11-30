@@ -266,6 +266,20 @@ enum SourceDiscoveryJobTests {
         }
         verifyDiscovery(!stale.saved && stale.jobs == [original, other] && writes == 2,
                         "stale playlist index cannot overwrite another job")
+        var paused = proposed
+        paused.isPaused = true
+        paused.deferProviderRecovery()
+        var resumed = paused
+        resumed.resumeAfterUserRequest()
+        verifyDiscovery(!resumed.isPaused, "manual resume proposes an unpaused checkpoint")
+        let resumeFailure = SourceDiscoveryCheckpointPolicy.commit(resumed, at: 0, in: [paused, other]) { _ in
+            throw NSError(domain: "CheckpointFixture", code: 2)
+        }
+        verifyDiscovery(!resumeFailure.saved && resumeFailure.jobs[0].isPaused &&
+                        resumeFailure.jobs[0].webSearchWishIDs == paused.webSearchWishIDs &&
+                        resumeFailure.jobs[1] == other,
+                        "failed manual resume stays paused without losing search reservations")
+
     }
 
     @MainActor static func main() async throws {
