@@ -14,6 +14,7 @@ import time
 import uuid
 import unicodedata
 from contextlib import contextmanager
+from functools import lru_cache
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 
@@ -51,9 +52,22 @@ def digest(path):
         return hashlib.file_digest(stream, "sha256").hexdigest()
 
 
-def recording_key(value):
+def _normalize_recording_key(value):
     # Preserve punctuation/version qualifiers rather than fuzzy-match editions.
     return " ".join(unicodedata.normalize("NFKC", value).casefold().split())
+
+
+@lru_cache(maxsize=4096)
+def _cached_recording_key(value):
+    return _normalize_recording_key(value)
+
+
+def recording_key(value):
+    # Cache only bounded strings; inventory validation and ambiguity checks
+    # still run for every request, including newly staged or edited assets.
+    if isinstance(value, str) and len(value) <= 1024:
+        return _cached_recording_key(value)
+    return _normalize_recording_key(value)
 
 
 def matching_recording(request, approved):
