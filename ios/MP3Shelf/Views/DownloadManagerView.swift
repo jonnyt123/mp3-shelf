@@ -327,10 +327,13 @@ private struct DownloadTicketRow: View {
                         .font(.caption).foregroundStyle(ShelfTheme.subdued)
                     Button("Finish saving") { transfers.finishSavingStagedAudio() }
                 } else if let size = ticket.totalBytes, size > 0 {
-                    ProgressView(value: Double(ticket.bytesReceived ?? 0), total: Double(size))
+                    let received = max(0, ticket.bytesReceived ?? 0)
+                    ProgressView(value: Double(min(received, size)), total: Double(size))
                         .tint(ShelfTheme.mint)
                         .accessibilityLabel("Download progress for \(ticket.requested.title)")
-                    Text("\(ByteCountFormatter.string(fromByteCount: ticket.bytesReceived ?? 0, countStyle: .file)) of \(ByteCountFormatter.string(fromByteCount: size, countStyle: .file))")
+                    Text(received > size
+                         ? "\(ByteCountFormatter.string(fromByteCount: received, countStyle: .file)) received · verifying total size"
+                         : "\(ByteCountFormatter.string(fromByteCount: received, countStyle: .file)) of \(ByteCountFormatter.string(fromByteCount: size, countStyle: .file))")
                         .font(.caption.monospacedDigit()).foregroundStyle(ShelfTheme.subdued)
                 } else {
                     ProgressView().tint(ShelfTheme.mint)
@@ -379,8 +382,19 @@ struct MusicStorageView: View {
     @EnvironmentObject private var playback: PlaybackController
     @State private var toDelete: MusicTrack?
 
-    private var sortedTracks: [MusicTrack] {
-        library.tracks.sorted { library.trackSizeBytes($0) > library.trackSizeBytes($1) }
+    private struct SizedTrack: Identifiable {
+        let track: MusicTrack
+        let bytes: Int64
+        var id: UUID { track.id }
+    }
+
+    private var sortedTracks: [SizedTrack] {
+        // Read each file size once, not twice for every sort comparison.
+        library.tracks.map { SizedTrack(track: $0, bytes: library.trackSizeBytes($0)) }
+            .sorted {
+                if $0.bytes != $1.bytes { return $0.bytes > $1.bytes }
+                return $0.id.uuidString < $1.id.uuidString
+            }
     }
 
     var body: some View {
@@ -403,7 +417,8 @@ struct MusicStorageView: View {
                     .font(.caption).foregroundStyle(ShelfTheme.subdued)
             }
             Section("LARGEST FILES FIRST") {
-                ForEach(sortedTracks) { track in
+                ForEach(sortedTracks) { entry in
+                    let track = entry.track
                     HStack(spacing: 12) {
                         PremiumIcon(symbol: "music.note", color: ShelfTheme.accent, size: 39)
                         VStack(alignment: .leading, spacing: 3) {
@@ -412,7 +427,7 @@ struct MusicStorageView: View {
                                 .foregroundStyle(ShelfTheme.subdued).lineLimit(1)
                         }
                         Spacer(minLength: 6)
-                        Text(ByteCountFormatter.string(fromByteCount: library.trackSizeBytes(track),
+                        Text(ByteCountFormatter.string(fromByteCount: entry.bytes,
                                                        countStyle: .file))
                             .font(.caption.monospacedDigit())
                             .foregroundStyle(ShelfTheme.subdued)
