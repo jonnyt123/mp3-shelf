@@ -314,13 +314,23 @@ struct PlaybackErrorBanner: View {
                     }
                 }
                 .frame(maxHeight: dynamicTypeSize.isAccessibilitySize ? 160 : 100, alignment: .topLeading)
-                let layout = dynamicTypeSize.isAccessibilitySize
-                    ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4))
-                    : AnyLayout(HStackLayout(spacing: 12))
-                layout {
-                    retryButton
-                    if !dynamicTypeSize.isAccessibilitySize { Spacer(minLength: 12) }
-                    dismissButton
+                if dynamicTypeSize.isAccessibilitySize {
+                    VStack(alignment: .leading, spacing: 4) {
+                        retryButton
+                        dismissButton
+                    }
+                } else {
+                    ViewThatFits(in: .horizontal) {
+                        HStack(spacing: 12) {
+                            retryButton.fixedSize(horizontal: true, vertical: false)
+                            Spacer(minLength: 12)
+                            dismissButton.fixedSize(horizontal: true, vertical: false)
+                        }
+                        VStack(alignment: .leading, spacing: 4) {
+                            retryButton
+                            dismissButton
+                        }
+                    }
                 }
             }
             .padding().background(ShelfTheme.surface)
