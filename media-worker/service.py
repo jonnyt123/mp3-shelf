@@ -20,6 +20,7 @@ from pathlib import Path
 
 from media_worker import MAX_BYTES, Recording, duration_agrees, probe, process
 from download_auth import permits
+from manifest_cache import ManifestCache
 from worker_policy import MAX_ACTIVE, MAX_STORED, expired_ids, has_capacity, migrate, may_claim, next_queued
 
 MAX_JOBS = MAX_STORED
@@ -85,6 +86,7 @@ class Jobs:
         self.workers = workers
         self.root = root.resolve()
         self.assets = assets.resolve()
+        self.manifest_cache = ManifestCache(MAX_ASSETS)
         self.root.mkdir(mode=0o700, parents=True, exist_ok=True)
         self.outputs = self.root / "outputs"
         self.outputs.mkdir(mode=0o700, exist_ok=True)
@@ -116,10 +118,7 @@ class Jobs:
                     or not 0 < source.stat().st_size <= MAX_BYTES):
                 raise RequestError(404, "approved asset not found")
             # The manifest can change after stat; bound the actual read too.
-            with manifest.open("rb") as stream:
-                raw = stream.read(MAX_JSON + 1)
-            if len(raw) > MAX_JSON:
-                raise ValueError()
+            raw = self.manifest_cache.read(manifest, MAX_JSON)
             metadata = json.loads(raw.decode("utf-8"))
             if set(metadata) != {"title", "artist", "album", "duration", "sha256"}:
                 raise ValueError()
@@ -175,6 +174,8 @@ class Jobs:
         if not matches:
             raise RequestError(404, "no approved recording matches")
         asset_id, matched_metadata = matches[0]
+        # The selected recording must be read fresh before job admission.
+        self.manifest_cache.invalidate(self.assets / (asset_id + ".json"))
         return self.submit(asset_id, output, expected_metadata=matched_metadata)
 
     def submit(self, asset_id, output, *, expected_metadata=None):
