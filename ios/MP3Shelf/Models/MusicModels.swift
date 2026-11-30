@@ -212,6 +212,14 @@ enum LocalLibraryFileSafety {
                                     locale: Locale(identifier: "en_US_POSIX")) == .orderedSame
         }
     }
+    /// A directory, symlink or zero-byte placeholder is not saved audio.
+    static func availableAudioFile(named name: String?, in directory: URL) -> URL? {
+        guard let file = regularFile(named: name, in: directory),
+              let size = try? file.resourceValues(forKeys: [.fileSizeKey]).fileSize,
+              size > 0, FileManager.default.isReadableFile(atPath: file.path) else { return nil }
+        return file
+    }
+
     static func regularFile(named name: String?, in directory: URL) -> URL? {
         guard let name, validName(name) else {
             return nil
