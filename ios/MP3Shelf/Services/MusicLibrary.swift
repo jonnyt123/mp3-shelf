@@ -1280,6 +1280,15 @@ final class MusicLibrary: ObservableObject {
         }
     }
 
+    private func commitDiscoveryCheckpoint(_ job: SourceDiscoveryJob, at index: Int) -> Bool {
+        let url = discoveryURL
+        let result = SourceDiscoveryCheckpointPolicy.commit(job, at: index, in: discoveryJobs) { updated in
+            try JSONEncoder().encode(updated).write(to: url, options: .atomic)
+        }
+        discoveryJobs = result.jobs
+        return result.saved
+    }
+
     private func persistDiscovery() {
         if let data = try? JSONEncoder().encode(discoveryJobs) {
             try? data.write(to: discoveryURL, options: .atomic)
@@ -1448,8 +1457,7 @@ final class MusicLibrary: ObservableObject {
             if wish.id != previousWishID {
                 // Persist the selected cursor before any asynchronous work.
                 // Subsequent lookups reject stale checkpoints by equality.
-                discoveryJobs[index] = job
-                persistDiscovery()
+                guard commitDiscoveryCheckpoint(job, at: index) else { break }
             }
             if var progress = automaticDownloadProgress {
                 progress.currentSong = "\(wish.artist) — \(wish.title)"
@@ -1512,8 +1520,7 @@ final class MusicLibrary: ObservableObject {
                             if job.deferPrivateWorkerPoll() {
                                 ownedDetails.append("Private worker: processing; retry without blocking other songs")
                                 job.saveLookupDetails(ownedDetails, for: wish.id)
-                                discoveryJobs[index] = job
-                                persistDiscovery()
+                                guard commitDiscoveryCheckpoint(job, at: index) else { break }
                                 processedThisPass += 1
                                 continue
                             }
@@ -1543,8 +1550,7 @@ final class MusicLibrary: ObservableObject {
                                 guard job.isCurrent(in: discoveryJobs, at: index) else { break }
                                 if job.recordingCandidates == nil { job.recordingCandidates = [:] }
                                 job.recordingCandidates?[wish.id.uuidString] = found
-                                discoveryJobs[index] = job
-                                persistDiscovery()
+                                guard commitDiscoveryCheckpoint(job, at: index) else { break }
                             }
                             let ranked = RecordingMatcher.rank(found, for: wish)
                             ownedDetails.append("MP3 Shelf matching: \(found.count) recordings examined")
@@ -1620,8 +1626,7 @@ final class MusicLibrary: ObservableObject {
                             if job.reserveWebSearch(for: wish.id) {
                                 details.append("Web search: request \(job.webSearchWishIDs?.count ?? 0)/\(SourceDiscoveryJob.maxAutomaticWebSearches) reserved")
                                 job.saveLookupDetails(details, for: wish.id)
-                                discoveryJobs[index] = job
-                                persistDiscovery()
+                                guard commitDiscoveryCheckpoint(job, at: index) else { break }
                                 do {
                                     let web = try await AutomaticWebAudioFinder.find(for: wish, apiKey: key,
                                         allowsCellular: allowsCellular, excluding: failedURLs)
@@ -1663,8 +1668,7 @@ final class MusicLibrary: ObservableObject {
                         details.append("Recording lookup was interrupted; retrying with the existing five-attempt limit")
                     }
                     job.saveLookupDetails(details, for: wish.id)
-                    discoveryJobs[index] = job
-                    persistDiscovery()
+                    guard commitDiscoveryCheckpoint(job, at: index) else { break }
                     if let retryFailure { throw retryFailure }
                     if let catalogError, candidates.isEmpty && !healthyLookup { throw catalogError }
                     if Task.isCancelled || !networkAllowsDiscovery(for: playlistID) ||
@@ -1726,8 +1730,7 @@ final class MusicLibrary: ObservableObject {
                 }
             }
             processedThisPass += 1
-            discoveryJobs[index] = job
-            persistDiscovery()
+            guard commitDiscoveryCheckpoint(job, at: index) else { break }
             if var progress = automaticDownloadProgress {
                 progress.processed = job.nextIndex
                 progress.queued = job.queued
