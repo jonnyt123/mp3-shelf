@@ -190,6 +190,23 @@ class ServiceTests(unittest.TestCase):
         (self.assets / (str(uuid.uuid4()) + ".json")).write_text("{}")
         self.assertEqual(self.call("/v1/match", "POST", body)[0], 503)
 
+    def test_recording_normalization_cache_preserves_identity(self):
+        from service import recording_key, _cached_recording_key, matching_recording
+        _cached_recording_key.cache_clear()
+        self.addCleanup(_cached_recording_key.cache_clear)
+        self.assertEqual(recording_key(" Ｆixture  "), "fixture")
+        self.assertEqual(recording_key(" Ｆixture  "), "fixture")
+        self.assertEqual(_cached_recording_key.cache_info().hits, 1)
+        self.assertNotEqual(recording_key("Fixture (Live)"), recording_key("Fixture"))
+        before = _cached_recording_key.cache_info()
+        recording_key("a" * 1025)
+        self.assertEqual(_cached_recording_key.cache_info(), before)
+        for index in range(4200):
+            recording_key(str(index))
+        self.assertLessEqual(_cached_recording_key.cache_info().currsize, 4096)
+        self.assertTrue(matching_recording(self.metadata, self.metadata))
+        self.assertFalse(matching_recording(dict(self.metadata, title="Fixture (Live)"), self.metadata))
+
     def test_inventory_read_failure_returns_retryable_response(self):
         manifest = self.assets / (self.asset_id + ".json")
         original_open = Path.open
