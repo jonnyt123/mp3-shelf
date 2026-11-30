@@ -55,6 +55,22 @@ class ReleaseVerificationTests(unittest.TestCase):
         self.assertIn("Worker regression suite: FAIL", result.stdout)
         self.assertNotIn("Native verification: PASS", result.stdout)
 
+    def test_empty_suite_is_not_release_evidence(self):
+        self.test.write_text("# no regression cases\n")
+        self.commit()
+        result = self.verify("--worker-only")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("No worker regression tests discovered", result.stdout)
+        self.assertIn("Worker regression suite: FAIL", result.stdout)
+
+    def test_entirely_skipped_suite_is_not_release_evidence(self):
+        self.test.write_text("import unittest\n@unittest.skip('fixture')\nclass Fixture(unittest.TestCase):\n    def test_skip(self): pass\n")
+        self.commit()
+        result = self.verify("--worker-only")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("all tests were skipped", result.stdout)
+        self.assertIn("Worker regression suite: FAIL", result.stdout)
+
     def test_dirty_checkout_refused(self):
         self.test.write_text("# local edit\n")
         result = self.verify("--worker-only")
