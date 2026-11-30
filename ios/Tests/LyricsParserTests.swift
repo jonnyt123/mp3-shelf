@@ -51,6 +51,9 @@ struct LyricsParserTests {
         expect(tied.map(\.text) == ["First", "Second", "Translation", "Plain first", "Plain last"], "equal timestamps and untimed lines retain source order")
         let colonFractions = LyricsParser.parse("[00:01:25]First\n[00:02:125]Second\n[00:03.5]Third")
         expect(colonFractions.map(\.time) == [1.25, 2.125, 3.5], "colon fractional timestamps interoperate with dot timestamps")
+        let invalidFraction = LyricsParser.parse("[00:01.٢٥]Untimed words\n[00:02.٢٥][00:03.5]Timed words")
+        expect(invalidFraction.map(\.time) == [3.5, nil], "unparseable fractional digits never become zero fractions")
+        expect(invalidFraction.map(\.text) == ["Timed words", "Untimed words"], "invalid fractional tags preserve lyric text")
         print("Lyrics parsing tests passed")
     }
 }

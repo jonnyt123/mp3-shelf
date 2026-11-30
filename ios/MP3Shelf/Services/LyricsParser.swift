@@ -60,7 +60,8 @@ enum LyricsParser {
                 }
                 guard let minutes = Int(value(1) ?? ""), let seconds = Int(value(2) ?? ""), seconds < 60 else { continue }
                 let digits = value(3) ?? "0"
-                let fraction = (Double(digits) ?? 0) / pow(10, Double(digits.count))
+                guard let fractionalValue = Double(digits) else { continue }
+                let fraction = fractionalValue / pow(10, Double(digits.count))
                 let timestamp = Double(minutes * 60 + seconds) + fraction
                 // Duplicate timing tags on one physical line represent the same occurrence.
                 if seenTimestamps.insert(timestamp).inserted {
