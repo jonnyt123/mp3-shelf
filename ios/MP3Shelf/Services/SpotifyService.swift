@@ -888,6 +888,17 @@ private struct SpotifyPlaylistItem: Decodable {
         // are not trustworthy evidence of equality.
         let primaryURL = primary.external_urls?.spotify
         let legacyURL = legacy.external_urls?.spotify
+        // The provider's direct track ID is identity evidence even when the
+        // external URL is absent. Compare all supplied identifiers together.
+        let recordingIDs = [primary.id, legacy.id,
+            SpotifyTrackLinks.canonicalURL(primaryURL).map { String($0.suffix(22)) },
+            SpotifyTrackLinks.canonicalURL(legacyURL).map { String($0.suffix(22)) }
+        ].compactMap { $0 }
+        guard recordingIDs.allSatisfy({ id in
+            id.utf8.count == 22 && id.utf8.allSatisfy {
+                (48...57).contains($0) || (65...90).contains($0) || (97...122).contains($0)
+            }
+        }), Set(recordingIDs).count <= 1 else { return nil }
         if primaryURL != nil && legacyURL != nil {
             guard let a = SpotifyTrackLinks.canonicalURL(primaryURL),
                   let b = SpotifyTrackLinks.canonicalURL(legacyURL), a == b else {
@@ -928,6 +939,7 @@ private struct SpotifyPlaylistItem: Decodable {
     }
 }
 private struct SpotifyTrack: Decodable {
+    let id: String?
     let name: String
     let type: String?
     let artists: [SpotifyArtist]?
@@ -939,6 +951,7 @@ private struct SpotifyTrack: Decodable {
 
     private enum CodingKeys: String, CodingKey {
         case name, type, artists, album, external_urls, duration_ms, is_local, is_playable
+        case id
     }
 
     init(from decoder: Decoder) throws {
@@ -948,6 +961,7 @@ private struct SpotifyTrack: Decodable {
         // Spotify entries. Preserve valid artists rather than discarding the
         // entire song when one credited artist is redacted or malformed.
         name = try container.decode(String.self, forKey: .name)
+        id = try? container.decode(String.self, forKey: .id)
         type = try? container.decode(String.self, forKey: .type)
         // Local-only and explicitly unplayable entries have no dependable
         // Spotify recording identity for unattended source selection.
