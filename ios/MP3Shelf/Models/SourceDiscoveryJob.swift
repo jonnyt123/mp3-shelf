@@ -862,3 +862,29 @@ struct SourceDiscoveryJob: Codable, Equatable, Identifiable {
         providerRecoveryCount = nil
     }
 }
+
+ 
+/// Save a complete checkpoint before allowing another provider request.
+/// On storage failure keep the last committed cursor and pause this process's
+/// job. A durable pause cannot be promised when the filesystem is unavailable.
+enum SourceDiscoveryCheckpointPolicy {
+    static func commit(_ proposed: SourceDiscoveryJob, at index: Int,
+                       in jobs: [SourceDiscoveryJob],
+                       write: ([SourceDiscoveryJob]) throws -> Void)
+        -> (jobs: [SourceDiscoveryJob], saved: Bool) {
+        guard jobs.indices.contains(index), jobs[index].playlistID == proposed.playlistID else {
+            return (jobs, false)
+        }
+        var updated = jobs
+        updated[index] = proposed
+        do {
+            try write(updated)
+            return (updated, true)
+        } catch {
+            var paused = jobs
+            paused[index].isPaused = true
+            paused[index].lastError = "Could not save download progress. Free storage or restore file access, then resume this playlist."
+            return (paused, false)
+        }
+    }
+}
