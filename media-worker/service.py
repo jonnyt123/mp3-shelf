@@ -488,6 +488,10 @@ def serve():
             thread.start()
         try:
             while not stop.is_set():
+                if any(not thread.is_alive() for thread in threads):
+                    # A dead processing thread must not leave a permanently
+                    # unhealthy HTTP process registered as a running worker.
+                    raise RuntimeError("Private processing worker stopped unexpectedly")
                 server.handle_request()
         finally:
             stop.set()
