@@ -125,7 +125,9 @@ struct PlaybackOrder {
             nextID = queueIDs[index + 1]
         } else if automatic && loop == .off && unavailableAnchor != currentID {
             return nil
-        } else if let first = playableIDs.first {
+        } else if let first = queueIDs.first, first != unavailableAnchor {
+            // At the final position, the first entry is playable unless it
+            // is the sole deleted anchor. Avoid filtering the entire queue.
             nextID = first
         } else {
             return nil
