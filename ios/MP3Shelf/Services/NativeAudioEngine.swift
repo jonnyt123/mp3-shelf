@@ -5,6 +5,14 @@ import YouTubeKit
 /// resolves a selected ID into a media URL, entirely on the requesting iPhone.
 actor NativeAudioEngine {
     static let shared = NativeAudioEngine()
+
+    // The bundled player parser is incompatible with the current provider.
+    // Do not run it until an authorized, tested source adapter replaces it.
+    nonisolated static var legacyResolverAvailable: Bool { false }
+
+    nonisolated static func requireLegacyResolver() throws {
+        guard legacyResolverAvailable else { throw Failure.legacyResolverUnavailable }
+    }
     private var resolving = false
     private var extractorRetryAt: ContinuousClock.Instant?
     private var resolutionWaiters: [(UUID, CheckedContinuation<Void, Error>)] = []
@@ -33,6 +41,7 @@ actor NativeAudioEngine {
 
     enum Failure: LocalizedError, SourceLookupRetryableError {
         case searchHTTP(Int), unreadableSearch, oversizedSearch, noAudio, mediaResponse(Int, String), changedRecording, extractionFailed(String), networkUnavailable, queueUnavailable
+        case legacyResolverUnavailable
         case extractorCoolingDown
         var shouldRetrySourceLookup: Bool {
             switch self {
@@ -44,6 +53,7 @@ actor NativeAudioEngine {
         }
         var errorDescription: String? {
             switch self {
+            case .legacyResolverUnavailable: return "YouTube audio extraction is unavailable in this build. Use authorized catalog downloads or import an audio file from Files."
             case .searchHTTP(let code): return "Recording search returned HTTP \(code)."
             case .unreadableSearch: return "The source returned a verification page or changed its search response."
             case .oversizedSearch: return "The recording search exceeded its response-size limit."
@@ -86,6 +96,8 @@ actor NativeAudioEngine {
     }
 
     func search(for wish: PlaylistWish, allowsCellular: Bool) async throws -> [RecordingCandidate] {
+        try Task.checkCancellation()
+        try Self.requireLegacyResolver()
         let connection = session(allowsCellular: allowsCellular)
         defer { connection.invalidateAndCancel() }
         var parts = URLComponents(string: "https://www.youtube.com/results")!
@@ -111,6 +123,8 @@ actor NativeAudioEngine {
 
     func resolve(_ candidate: RecordingCandidate, for wish: PlaylistWish,
                  allowsCellular: Bool, userSelected: Bool = false) async throws -> [AudioCatalogMatch] {
+        try Task.checkCancellation()
+        try Self.requireLegacyResolver()
         guard RecordingMatcher.validID(candidate.id) else { throw Failure.changedRecording }
         try await acquireResolution()
         defer { releaseResolution() }
