@@ -56,7 +56,18 @@ finish() {
   cat "$OUT/QA_RECORD.md"
 }
 trap finish EXIT
-if (cd media-worker && "$PY" -m unittest discover -v) 2>&1 | tee "$OUT/worker.log"; then
+# unittest exits successfully with zero tests; that is not release evidence.
+if (cd media-worker && "$PY" -c '
+import sys
+import unittest
+suite = unittest.defaultTestLoader.discover(".")
+count = suite.countTestCases()
+if not count:
+    sys.exit("No worker regression tests discovered")
+result = unittest.TextTestRunner(verbosity=2).run(suite)
+if not result.wasSuccessful() or result.testsRun <= len(result.skipped):
+    sys.exit("Worker regressions failed or all tests were skipped")
+') 2>&1 | tee "$OUT/worker.log"; then
   WORKER=PASS
 else
   WORKER=FAIL
