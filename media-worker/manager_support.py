@@ -39,7 +39,10 @@ def load_token(path):
 
 def service_plist(python, script, home, login):
     return {"Label": LABEL, "ProgramArguments": [str(python), str(script), "--run-worker"],
-            "RunAtLoad": bool(login), "KeepAlive": False, "ExitTimeOut": 480,
+            "RunAtLoad": bool(login),
+            # KeepAlive implies RunAtLoad; never enable it for manual-only sessions.
+            "KeepAlive": {"SuccessfulExit": False} if login else False,
+            "ThrottleInterval": 30, "ExitTimeOut": 480,
             "StandardOutPath": str(home / "worker.log"),
             "StandardErrorPath": str(home / "worker.log"),
             "EnvironmentVariables": {"PATH": "/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin"},
