@@ -1,0 +1,37 @@
+{
+  "kind": "edit",
+  "lane": "downloads",
+  "parent": "c0a5c7c1b7f5b6e96c614347d237b62344e61084",
+  "message": "Reject conflicting direct Spotify track IDs and exercise actual recording decoder",
+  "edits": [
+    {
+      "path": "ios/MP3Shelf/Services/SpotifyService.swift",
+      "before": "        let primaryURL = primary.external_urls?.spotify\n        let legacyURL = legacy.external_urls?.spotify",
+      "after": "        let primaryURL = primary.external_urls?.spotify\n        let legacyURL = legacy.external_urls?.spotify\n        // The provider's direct track ID is identity evidence even when the\n        // external URL is absent. Compare all supplied identifiers together.\n        let recordingIDs = [primary.id, legacy.id,\n            SpotifyTrackLinks.canonicalURL(primaryURL).map { String($0.suffix(22)) },\n            SpotifyTrackLinks.canonicalURL(legacyURL).map { String($0.suffix(22)) }\n        ].compactMap { $0 }\n        guard recordingIDs.allSatisfy({ id in\n            id.utf8.count == 22 && id.utf8.allSatisfy {\n                (48...57).contains($0) || (65...90).contains($0) || (97...122).contains($0)\n            }\n        }), Set(recordingIDs).count <= 1 else { return nil }"
+    },
+    {
+      "path": "ios/MP3Shelf/Services/SpotifyService.swift",
+      "before": "private struct SpotifyTrack: Decodable {\n    let name: String",
+      "after": "private struct SpotifyTrack: Decodable {\n    let id: String?\n    let name: String"
+    },
+    {
+      "path": "ios/MP3Shelf/Services/SpotifyService.swift",
+      "before": "        case name, type, artists, album, external_urls, duration_ms, is_local, is_playable",
+      "after": "        case name, type, artists, album, external_urls, duration_ms, is_local, is_playable\n        case id"
+    },
+    {
+      "path": "ios/MP3Shelf/Services/SpotifyService.swift",
+      "before": "        name = try container.decode(String.self, forKey: .name)\n        type = try? container.decode(String.self, forKey: .type)",
+      "after": "        name = try container.decode(String.self, forKey: .name)\n        id = try? container.decode(String.self, forKey: .id)\n        type = try? container.decode(String.self, forKey: .type)"
+    },
+    {
+      "path": "ios/Tests/SpotifyUnavailableRecordingTests.swift",
+      "before": "let fixtures: [(String, Bool)] = [\n    (#\"{\"is_local\":true,\"is_playable\":true}\"#, false),\n    (#\"{\"is_local\":false,\"is_playable\":false}\"#, false),\n    (#\"{\"is_local\":false,\"is_playable\":true}\"#, true),\n    (#\"{}\"#, true),\n    (#\"{\"is_local\":true}\"#, false),\n    (#\"{\"is_playable\":false}\"#, false)\n]\nfor (json, expected) in fixtures {\n    let object = try JSONSerialization.jsonObject(with: Data(json.utf8)) as! [String: Any]\n    let allowed = (object[\"is_local\"] as? Bool) != true &&\n                  (object[\"is_playable\"] as? Bool) != false\n    check(allowed == expected, \"availability fixture: \" + json)\n}",
+      "after": "// Compile and run the actual production decoder and selection policy.\nfunc extract(_ start: String, _ end: String) -> String {\n    guard let a = source.range(of: start),\n          let b = source.range(of: end, range: a.upperBound..<source.endIndex) else {\n        fatalError(\"Missing production declaration: \" + start)\n    }\n    return String(source[a.lowerBound..<b.lowerBound])\n}\nlet url = extract(\"struct SpotifyURLContainer:\", \"private struct SpotifyPage\")\nlet links = extract(\"enum SpotifyTrackLinks {\", \"struct SpotifyPlaylist:\")\nlet decoderBlock = extract(\"private struct SpotifyPlaylistItem:\", \"private struct SpotifyTokenResponse:\")\nlet fixture = \"import Foundation\\n\" + links + url + decoderBlock + \"\\n\" + #\"\"\"\nfunc check(_ condition: Bool, _ label: String) {\n    precondition(condition, \"FAIL: \" + label)\n    print(\"PASS: \" + label)\n}\nfunc track(_ extras: [String: Any] = [:]) -> [String: Any] {\n    [\"name\": \"Song\", \"type\": \"track\", \"artists\": [[\"name\": \"Artist\"]],\n     \"is_local\": false, \"is_playable\": true].merging(extras) { _, new in new }\n}\nfunc verify(_ label: String, _ item: Any?, _ legacy: Any?, _ expected: Bool) throws {\n    var entry: [String: Any] = [:]\n    if let item { entry[\"item\"] = item }\n    if let legacy { entry[\"track\"] = legacy }\n    let data = try JSONSerialization.data(withJSONObject: entry)\n    let decoded = try JSONDecoder().decode(SpotifyPlaylistItem.self, from: data)\n    check((decoded.usableTrack != nil) == expected, label)\n}\nlet valid = track()\ntry verify(\"modern track\", valid, nil, true)\ntry verify(\"legacy track\", nil, valid, true)\ntry verify(\"agreeing tracks\", valid, valid, true)\ntry verify(\"absent entries\", nil, nil, false)\ntry verify(\"podcast fallback\", track([\"type\":\"episode\", \"is_playable\":false]), valid, true)\ntry verify(\"malformed envelope fallback\", \"invalid\", valid, true)\ntry verify(\"missing flags\", [\"name\":\"Song\", \"type\":\"track\", \"artists\":[[\"name\":\"Artist\"]]], nil, true)\ntry verify(\"different titles\", valid, track([\"name\":\"Other\"]), false)\ntry verify(\"different recording IDs\", track([\"external_urls\":[\"spotify\":\"https://open.spotify.com/track/AAAAAAAAAAAAAAAAAAAAAA\"]]), track([\"external_urls\":[\"spotify\":\"https://open.spotify.com/track/BBBBBBBBBBBBBBBBBBBBBB\"]]), false)\nlet idA = \"AAAAAAAAAAAAAAAAAAAAAA\"\nlet idB = \"BBBBBBBBBBBBBBBBBBBBBB\"\ntry verify(\"same direct track ID\", track([\"id\":idA]), track([\"id\":idA]), true)\ntry verify(\"conflicting direct track IDs\", track([\"id\":idA]), track([\"id\":idB]), false)\ntry verify(\"direct ID agrees with alternate URL\", track([\"id\":idA]), track([\"external_urls\":[\"spotify\":\"https://open.spotify.com/track/\" + idA]]), true)\ntry verify(\"direct ID conflicts with alternate URL\", track([\"id\":idA]), track([\"external_urls\":[\"spotify\":\"https://open.spotify.com/track/\" + idB]]), false)\ntry verify(\"malformed direct ID is not agreement\", track([\"id\":\"bad\"]), valid, false)\nlet blocked: [(String, [String: Any])] = [\n    (\"explicitly unplayable\", [\"is_playable\":false]),\n    (\"local-only\", [\"is_local\":true]),\n    (\"malformed playable\", [\"is_playable\":\"true\"]),\n    (\"null playable\", [\"is_playable\":NSNull()]),\n    (\"malformed local\", [\"is_local\":1]),\n    (\"null local\", [\"is_local\":NSNull()])\n]\nfor (label, fields) in blocked {\n    try verify(\"blocked modern: \" + label, track(fields), valid, false)\n    try verify(\"blocked legacy: \" + label, valid, track(fields), false)\n}\n\"\"\"#\nlet temp = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + \".swift\")\ntry fixture.write(to: temp, atomically: true, encoding: .utf8)\ndefer { try? FileManager.default.removeItem(at: temp) }\nlet process = Process()\nprocess.executableURL = URL(fileURLWithPath: \"/usr/bin/env\")\nprocess.arguments = [\"swift\", temp.path]\ntry process.run()\nprocess.waitUntilExit()\nprecondition(process.terminationReason == .exit && process.terminationStatus == 0, \"Spotify availability regression failed\")"
+    }
+  ],
+  "origin": {
+    "kind": "manual-recovery",
+    "slot": "202611300137"
+  }
+}
