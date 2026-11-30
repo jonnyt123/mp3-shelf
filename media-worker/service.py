@@ -19,7 +19,7 @@ from pathlib import Path
 
 from media_worker import MAX_BYTES, Recording, duration_agrees, probe, process
 from download_auth import permits
-from worker_policy import MAX_ACTIVE, MAX_STORED, expired_ids, has_capacity, migrate, may_claim
+from worker_policy import MAX_ACTIVE, MAX_STORED, expired_ids, has_capacity, migrate, may_claim, next_queued
 
 MAX_JOBS = MAX_STORED
 OUTPUT_QUOTA = 2 * 1024 * 1024 * 1024
@@ -320,6 +320,9 @@ class Jobs:
         # admit work based on the same available quota.
         with self.db() as conn:
             conn.execute("BEGIN IMMEDIATE")
+            row = next_queued(conn)
+            if not row:
+                return False
             stored_bytes = 0
             for path in self.outputs.iterdir():
                 if path.suffix in FORMATS.values():
@@ -330,9 +333,6 @@ class Jobs:
             if not may_claim(conn, workers=self.workers, stored_bytes=stored_bytes,
                              free_bytes=shutil.disk_usage(self.root).free,
                              quota=OUTPUT_QUOTA, reservation=RESERVATION):
-                return False
-            row = conn.execute("SELECT * FROM jobs WHERE state='queued' ORDER BY created LIMIT 1").fetchone()
-            if not row:
                 return False
             conn.execute("UPDATE jobs SET state='running' WHERE id=?", (row["id"],))
         try:
