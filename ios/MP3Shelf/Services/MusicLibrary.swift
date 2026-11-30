@@ -1141,12 +1141,20 @@ final class MusicLibrary: ObservableObject {
         guard let playlist = playlists.first(where: { $0.id == playlistID }),
               !playlist.missingTracks.isEmpty else { return }
         if let index = discoveryJobs.firstIndex(where: { $0.playlistID == playlistID && !$0.isComplete }) {
-            discoveryJobs[index].resumeAfterUserRequest()
+            var proposed = discoveryJobs[index]
+            proposed.resumeAfterUserRequest()
+            guard commitDiscoveryCheckpoint(proposed, at: index) else { return }
         } else {
-            discoveryJobs.removeAll { $0.playlistID == playlistID }
-            discoveryJobs.append(SourceDiscoveryJob(playlistID: playlistID, wishes: playlist.missingTracks))
+            var proposed = discoveryJobs.filter { $0.playlistID != playlistID }
+            proposed.append(SourceDiscoveryJob(playlistID: playlistID, wishes: playlist.missingTracks))
+            do {
+                try JSONEncoder().encode(proposed).write(to: discoveryURL, options: .atomic)
+                discoveryJobs = proposed
+            } catch {
+                libraryStorageError = "Could not save the download queue. Your existing playlist is preserved. Restore storage access and try again."
+                return
+            }
         }
-        persistDiscovery()
         resumePendingDiscovery()
     }
 
@@ -1163,8 +1171,9 @@ final class MusicLibrary: ObservableObject {
 
     func resumeSourceDiscovery(for playlistID: UUID) {
         guard let index = discoveryJobs.firstIndex(where: { $0.playlistID == playlistID }) else { return }
-        discoveryJobs[index].resumeAfterUserRequest()
-        persistDiscovery()
+        var proposed = discoveryJobs[index]
+        proposed.resumeAfterUserRequest()
+        guard commitDiscoveryCheckpoint(proposed, at: index) else { return }
         resumePendingDiscovery()
     }
 
