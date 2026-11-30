@@ -1,0 +1,32 @@
+{
+  "kind": "edit",
+  "lane": "downloads",
+  "parent": "93d7ee124297a4e4574c05f2253081c700d8b5b1",
+  "message": "Persist verified fallback sources for shared background download followers",
+  "edits": [
+    {
+      "path": "ios/MP3Shelf/Services/BackgroundAudioDownloader.swift",
+      "before": "    @discardableResult\n    func enqueue(source: AudioCatalogMatch, requested: PlaylistWish, playlistID: UUID,",
+      "after": "    nonisolated static func retainedAlternativeSources(_ alternatives: [AudioCatalogMatch], excluding currentURL: URL) -> [AudioCatalogMatch] {\n        AudioSourceFinder.uniqueDownloadSources(alternatives.filter {\n            $0.downloadURL != currentURL && Self.allowedDownloadURL($0.downloadURL)\n        })\n    }\n\n    @discardableResult\n    func enqueue(source: AudioCatalogMatch, requested: PlaylistWish, playlistID: UUID,"
+    },
+    {
+      "path": "ios/MP3Shelf/Services/BackgroundAudioDownloader.swift",
+      "before": "            follower.sharedLeaderID = leader.id\n            var updated = tickets",
+      "after": "            follower.sharedLeaderID = leader.id\n            // Preserve the follower's independently verified alternatives so\n            // promotion after a leader cancellation can recover offline.\n            follower.alternativeSources = Self.retainedAlternativeSources(alternatives, excluding: source.downloadURL)\n            var updated = tickets"
+    },
+    {
+      "path": "ios/MP3Shelf/Services/BackgroundAudioDownloader.swift",
+      "before": "        ticket.alternativeSources = AudioSourceFinder.uniqueDownloadSources(\n            alternatives.filter { $0.downloadURL != source.downloadURL &&\n                Self.allowedDownloadURL($0.downloadURL) })",
+      "after": "        ticket.alternativeSources = Self.retainedAlternativeSources(alternatives, excluding: source.downloadURL)"
+    },
+    {
+      "path": "ios/Tests/BackgroundAudioURLPolicyTests.swift",
+      "before": "        // A complete staged recording wins against late HTTP failures,",
+      "after": "        // A promoted follower retains the same authorized, ordered alternatives\n        // as a normal leader, excluding the active URL and duplicate sources.\n        func source(_ raw: String, _ name: String) -> AudioCatalogMatch {\n            AudioCatalogMatch(downloadURL: URL(string: raw)!,\n                              itemURL: URL(string: \"https://catalog.example.org/recording\")!,\n                              licenseURL: nil, sourceName: name)\n        }\n        let current = source(\"https://media.example.org/current.mp3\", \"current\")\n        let first = source(\"https://media.example.org/first.mp3\", \"first\")\n        let second = source(\"https://media.example.org/second.mp3\", \"second\")\n        let duplicate = source(first.downloadURL.absoluteString, \"duplicate\")\n        let forbidden = source(\"https://open.spotify.com/track/fixture\", \"forbidden\")\n        let retained = BackgroundAudioDownloader.retainedAlternativeSources(\n            [current, first, forbidden, duplicate, second], excluding: current.downloadURL)\n        guard retained == [first, second],\n              BackgroundAudioDownloader.retainedAlternativeSources([], excluding: current.downloadURL).isEmpty\n        else { fatalError(\"Shared fallback retention must preserve order and authorized URLs\") }\n        print(\"PASS: ordered and filtered background fallback sources\")\n        // A complete staged recording wins against late HTTP failures,"
+    }
+  ],
+  "origin": {
+    "kind": "manual-recovery",
+    "slot": "202611300206"
+  }
+}
