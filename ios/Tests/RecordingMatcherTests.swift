@@ -7,6 +7,10 @@ func checkMatch(_ condition: @autoclosure () -> Bool, _ message: String) {
 
 @main enum RecordingMatcherTests {
     static func main() throws {
+        checkMatch(RecordingMatcher.validID("Abc_123-XYZ"), "ASCII recording ID accepted")
+        for invalid in ["abcdefghijk\n", "abcdefghijk\r", "abcdefghij", "abcdefghijkl", "abcdefghijé", "abcdefghij!"] {
+            checkMatch(!RecordingMatcher.validID(invalid), "malformed recording ID rejected")
+        }
         let wish = PlaylistWish(title: "The Song", artist: "The Artist", album: "Album", spotifyURL: nil, durationSeconds: 212)
         let topic = RecordingCandidate(id: "abcdefghijk", title: "The Song (Official Audio)", uploader: "The Artist - Topic", durationSeconds: 212)
         checkMatch(RecordingMatcher.assess(topic, for: wish).decision == .automatic, "topic credit, neutral annotation and duration identify the recording")

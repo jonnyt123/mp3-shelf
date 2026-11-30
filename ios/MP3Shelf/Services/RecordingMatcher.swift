@@ -24,7 +24,10 @@ enum RecordingMatcher {
         UserDefaults.standard.object(forKey: "MP3Shelf.recordingMatching") as? Bool ?? true
     }
     static func validID(_ id: String) -> Bool {
-        id.range(of: #"^[A-Za-z0-9_-]{11}$"#, options: .regularExpression) != nil
+        id.utf8.count == 11 && id.utf8.allSatisfy { byte in
+            (65...90).contains(byte) || (97...122).contains(byte) ||
+                (48...57).contains(byte) || byte == 45 || byte == 95
+        }
     }
 
     static func cleanedTitle(_ value: String) -> String {
