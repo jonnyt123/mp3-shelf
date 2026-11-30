@@ -1,0 +1,22 @@
+{
+  "kind": "edit",
+  "lane": "playback",
+  "parent": "8b65f3d03ffd765420b5b81f2c4367585e7863ce",
+  "message": "Avoid scanning the queue for shuffle boundary readiness",
+  "edits": [
+    {
+      "path": "ios/MP3Shelf/Models/PlaybackOrder.swift",
+      "before": "                || (unavailableAnchor == currentID && playableIDs.contains { $0 != currentID })\n                || (loop == .all && playableIDs.contains { $0 != currentID })",
+      "after": "                || ((unavailableAnchor == currentID || loop == .all) && queueIDs.count > 1)"
+    },
+    {
+      "path": "ios/Tests/PlaybackOrderTests.swift",
+      "before": "        // At a Repeat All shuffle boundary, expose eligible next-cycle candidates.",
+      "after": "        // At a shuffle boundary only Repeat All can advance to a different\n        // recording. Pruning to the current recording removes that option.\n        order.reset(queue: Array(songs.prefix(2)), current: songs[0], shuffled: true)\n        assert(order.next(automatic: true, loop: .off) == songs[1])\n        assert(!order.canAdvanceAutomatically(loop: .off))\n        assert(!order.canAdvanceAutomatically(loop: .one))\n        assert(order.canAdvanceAutomatically(loop: .all))\n        order.retainAvailable(Set([songs[1]]))\n        assert(!order.canAdvanceAutomatically(loop: .all))\n\n        // At a Repeat All shuffle boundary, expose eligible next-cycle candidates."
+    }
+  ],
+  "origin": {
+    "kind": "manual-recovery",
+    "slot": "202611300012"
+  }
+}
