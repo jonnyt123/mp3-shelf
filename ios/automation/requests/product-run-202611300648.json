@@ -1,0 +1,23 @@
+{
+  "kind": "edit",
+  "lane": "product",
+  "parent": "fa9652cf1f6a15312cd3ffc873b3ba83011b0090",
+  "message": "Reject unparseable LRC fractional digits without losing lyrics",
+  "edits": [
+    {
+      "path": "ios/MP3Shelf/Services/LyricsParser.swift",
+      "before": "let fraction = (Double(digits) ?? 0) / pow(10, Double(digits.count))",
+      "after": "guard let fractionalValue = Double(digits) else { continue }\n                let fraction = fractionalValue / pow(10, Double(digits.count))"
+    },
+    {
+      "path": "ios/Tests/LyricsParserTests.swift",
+      "before": "        print(\"Lyrics parsing tests passed\")",
+      "after": "        let invalidFraction = LyricsParser.parse(\"[00:01.٢٥]Untimed words\\n[00:02.٢٥][00:03.5]Timed words\")\n        expect(invalidFraction.map(\\.time) == [3.5, nil], \"unparseable fractional digits never become zero fractions\")\n        expect(invalidFraction.map(\\.text) == [\"Timed words\", \"Untimed words\"], \"invalid fractional tags preserve lyric text\")\n        print(\"Lyrics parsing tests passed\")"
+    }
+  ],
+  "origin": {
+    "kind": "scheduled",
+    "slot": "202611300648",
+    "runId": "4236d293-8628-8324-b512-9aba12ab379a"
+  }
+}
