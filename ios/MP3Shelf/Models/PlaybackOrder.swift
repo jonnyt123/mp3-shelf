@@ -158,9 +158,17 @@ struct PlaybackOrder {
             return previousID
         }
         guard let index = queueIDs.firstIndex(of: currentID) else { return nil }
-        let preceding = queueIDs.prefix(index).filter { $0 != unavailableAnchor }
-        let previousID = preceding.last ?? (loop == .all ? playableIDs.last : playableIDs.first)
-        guard let previousID else { return nil }
+        // The only unavailable position is the current anchor. Back at the
+        // beginning must skip that anchor rather than select it again.
+        let previousID: UUID
+        if index > 0 {
+            previousID = queueIDs[index - 1]
+        } else if unavailableAnchor == currentID {
+            guard queueIDs.count > 1 else { return nil }
+            previousID = loop == .all ? queueIDs[queueIDs.count - 1] : queueIDs[1]
+        } else {
+            previousID = loop == .all ? queueIDs[queueIDs.count - 1] : currentID
+        }
         finishSelection(previousID)
         return previousID
     }

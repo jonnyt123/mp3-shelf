@@ -212,6 +212,16 @@ struct PlaybackOrderTests {
         assert(!order.queueIDs.contains(libraryQueue[1]))
         assert(order.upcomingIDs(limit: 2, loop: .off) == Array(libraryQueue[4...5]))
 
+        // Back across a deleted first anchor must choose a survivor in either loop mode.
+        for loop in [PlaybackLoopMode.off, .all] {
+            order.reset(queue: Array(libraryQueue.prefix(3)), current: libraryQueue[0], shuffled: false)
+            order.retainAvailable(Set(libraryQueue[1...2]))
+            assert(order.previous(loop: loop) == (loop == .all ? libraryQueue[2] : libraryQueue[1]))
+            assert(!order.queueIDs.contains(libraryQueue[0]))
+        }
+        order.reset(queue: libraryQueue, current: libraryQueue[9_999], shuffled: false)
+        assert(order.previous(loop: .off) == libraryQueue[9_998])
+
         // At a Repeat All shuffle boundary, expose eligible next-cycle candidates.
         order.reset(queue: [songs[0], songs[1]], current: songs[0], shuffled: true)
         assert(order.next(automatic: true, loop: .off) == songs[1])
