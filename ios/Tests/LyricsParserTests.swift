@@ -54,6 +54,9 @@ struct LyricsParserTests {
         let invalidFraction = LyricsParser.parse("[00:01.٢٥]Untimed words\n[00:02.٢٥][00:03.5]Timed words")
         expect(invalidFraction.map(\.time) == [3.5, nil], "unparseable fractional digits never become zero fractions")
         expect(invalidFraction.map(\.text) == ["Timed words", "Untimed words"], "invalid fractional tags preserve lyric text")
+        let oversized = LyricsParser.parse("[00:01.1234]Untimed words\n[00:02.1234][00:03.5]Timed words")
+        expect(oversized.map(\.time) == [3.5, nil], "oversized fractions do not hide subsequent valid tags")
+        expect(oversized.map(\.text) == ["Timed words", "Untimed words"], "oversized fractions preserve lyric text")
         print("Lyrics parsing tests passed")
     }
 }
