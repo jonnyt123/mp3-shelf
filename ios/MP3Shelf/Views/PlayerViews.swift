@@ -243,9 +243,11 @@ struct NowPlayingView: View {
                 .frame(width: 50, height: 50)
                 .background(ShelfTheme.elevated, in: Circle())
                 .overlay(Circle().strokeBorder(ShelfTheme.border, lineWidth: 1))
+                .contentShape(Rectangle())
         }
         .accessibilityLabel(track.isFavorite ? "Remove favorite" : "Add favorite")
-        .accessibilityHint("Double tap to update this song in your favorites")
+        .accessibilityValue(track.isFavorite ? "Favorited" : "Not favorited")
+        .accessibilityHint("Updates this song in your favorites")
     }
 
     // Accessibility text must not force the Lyrics and Share actions into
