@@ -14,7 +14,7 @@ enum LyricsError: LocalizedError {
 /// LRC timestamps [mm:ss.xx] may occur multiple times on one line.
 enum LyricsParser {
     static func parse(_ content: String) -> [LyricLine] {
-        let regex = try! NSRegularExpression(pattern: #"\[(\d{1,3}):(\d{2})(?:[.:](\d+))?\]"#)
+        let regex = try! NSRegularExpression(pattern: #"\[(\d+):(\d{2})(?:[.:](\d+))?\]"#)
         let offsetRegex = try! NSRegularExpression(pattern: #"^\s*\[offset:\s*([+-]?[0-9]+)\s*\]\s*$"#,
                                                    options: .caseInsensitive)
         var offsets = Set<Int>()
@@ -58,7 +58,8 @@ enum LyricsParser {
                     guard let range = Range(match.range(at: capture), in: original) else { return nil }
                     return String(original[range])
                 }
-                guard let minutes = Int(value(1) ?? ""), let seconds = Int(value(2) ?? ""), seconds < 60 else { continue }
+                guard let minuteDigits = value(1), minuteDigits.count <= 3,
+                      let minutes = Int(minuteDigits), let seconds = Int(value(2) ?? ""), seconds < 60 else { continue }
                 let digits = value(3) ?? "0"
                 guard digits.count <= 3, let fractionalValue = Double(digits) else { continue }
                 let fraction = fractionalValue / pow(10, Double(digits.count))

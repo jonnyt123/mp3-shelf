@@ -57,6 +57,9 @@ struct LyricsParserTests {
         let oversized = LyricsParser.parse("[00:01.1234]Untimed words\n[00:02.1234][00:03.5]Timed words")
         expect(oversized.map(\.time) == [3.5, nil], "oversized fractions do not hide subsequent valid tags")
         expect(oversized.map(\.text) == ["Timed words", "Untimed words"], "oversized fractions preserve lyric text")
+        let oversizedMinutes = LyricsParser.parse("[999999999999999999999:01]Untimed words\n[1234:02][00:03.5]Timed words")
+        expect(oversizedMinutes.map(\.time) == [3.5, nil], "oversized minutes do not hide subsequent valid tags")
+        expect(oversizedMinutes.map(\.text) == ["Timed words", "Untimed words"], "oversized minutes preserve lyric text")
         print("Lyrics parsing tests passed")
     }
 }
