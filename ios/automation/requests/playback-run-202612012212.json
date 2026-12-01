@@ -1,0 +1,22 @@
+{
+  "kind": "edit",
+  "lane": "playback",
+  "parent": "36eb8539f6cd775d105a2f58341e4b20851e27d0",
+  "message": "Avoid retaining unused sequential selection history",
+  "edits": [
+    {
+      "path": "ios/MP3Shelf/Models/PlaybackOrder.swift",
+      "before": "        if let currentID, currentID != id && unavailableAnchor != currentID { playHistory.append(currentID) }",
+      "after": "        if isShuffled, let currentID, currentID != id && unavailableAnchor != currentID { playHistory.append(currentID) }"
+    },
+    {
+      "path": "ios/Tests/PlaybackOrderTests.swift",
+      "before": "        print(\"PASS PlaybackOrder:",
+      "after": "        // Sequential explicit selections must retain positional Back semantics.\n        order.reset(queue: Array(songs.prefix(3)), current: songs[0], shuffled: false)\n        for _ in 0..<100 {\n            order.select(songs[2])\n            order.select(songs[0])\n        }\n        order.select(songs[2])\n        assert(order.previous(loop: .off) == songs[1])\n        order.setShuffle(true)\n        assert(order.previous(loop: .off) == songs[1])\n\n        print(\"PASS PlaybackOrder:"
+    }
+  ],
+  "origin": {
+    "kind": "unattributed",
+    "slot": "202612012212"
+  }
+}
