@@ -316,6 +316,17 @@ struct PlaybackOrderTests {
         }
         assert(order.next(automatic: true, loop: .off) == nil)
 
+        // Sequential explicit selections must retain positional Back semantics.
+        order.reset(queue: Array(songs.prefix(3)), current: songs[0], shuffled: false)
+        for _ in 0..<100 {
+            order.select(songs[2])
+            order.select(songs[0])
+        }
+        order.select(songs[2])
+        assert(order.previous(loop: .off) == songs[1])
+        order.setShuffle(true)
+        assert(order.previous(loop: .off) == songs[1])
+
         print("PASS PlaybackOrder: shuffle exhaustion, previews, history, repeat, manual controls, pruning, single-song")
     }
 }
