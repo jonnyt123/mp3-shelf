@@ -1,0 +1,23 @@
+{
+  "kind": "edit",
+  "lane": "playback",
+  "parent": "6c1a23ca6c83d00b22c75ac8967b1b52e3a238b0",
+  "message": "Avoid redundant queue scans when promoting shuffled tracks",
+  "edits": [
+    {
+      "path": "ios/MP3Shelf/Models/PlaybackOrder.swift",
+      "before": "        guard let currentID, id != currentID,\n              let currentIndex = queueIDs.firstIndex(of: currentID),\n              let index = queueIDs.firstIndex(of: id) else { return false }\n        if isShuffled {\n            guard let pending = remainingShuffle.firstIndex(of: id) else { return false }\n            remainingShuffle.remove(at: pending)\n            remainingShuffle.insert(id, at: 0)\n            return true\n        }",
+      "after": "        guard let currentID, id != currentID else { return false }\n        if isShuffled {\n            // Pending shuffle entries are already members of the live queue.\n            guard let pending = remainingShuffle.firstIndex(of: id) else { return false }\n            if pending == 0 { return true }\n            remainingShuffle.remove(at: pending)\n            remainingShuffle.insert(id, at: 0)\n            return true\n        }\n        guard let currentIndex = queueIDs.firstIndex(of: currentID),\n              let index = queueIDs.firstIndex(of: id) else { return false }"
+    },
+    {
+      "path": "ios/Tests/PlaybackOrderTests.swift",
+      "before": "        assert(order.editableUpcomingIDs().first == shuffledPending[3])\n        assert(order.removeUpcoming(shuffledPending[2]))",
+      "after": "        assert(order.editableUpcomingIDs().first == shuffledPending[3])\n        let promotedQueue = order.editableUpcomingIDs()\n        assert(order.playNext(shuffledPending[3]))\n        assert(order.editableUpcomingIDs() == promotedQueue)\n        assert(!order.playNext(songs[0]))\n        assert(!order.playNext(UUID()))\n        assert(order.editableUpcomingIDs() == promotedQueue)\n        assert(order.removeUpcoming(shuffledPending[2]))"
+    }
+  ],
+  "origin": {
+    "kind": "scheduled",
+    "slot": "202612022312",
+    "runId": "12db2cfa-4498-8327-b6ad-a3ac90a69742"
+  }
+}
