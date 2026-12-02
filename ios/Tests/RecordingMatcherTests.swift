@@ -57,6 +57,10 @@ func checkMatch(_ condition: @autoclosure () -> Bool, _ message: String) {
                    "duration parser accepts hours and rejects invalid seconds")
         checkMatch(RecordingSearchParser.duration("1::23") == nil && RecordingSearchParser.duration(":23") == nil,
                    "missing time components cannot masquerade as a valid duration")
+        checkMatch(RecordingSearchParser.duration("3:02") == 182 && RecordingSearchParser.duration("1:03:02") == 3782,
+                   "canonical zero-padded time components are accepted")
+        checkMatch(RecordingSearchParser.duration("3:2") == nil && RecordingSearchParser.duration("1:3:02") == nil && RecordingSearchParser.duration("3:002") == nil,
+                   "noncanonical time components cannot establish recording length")
         let link = URL(string: "https://r1.googlevideo.com/videoplayback?mime=audio%2Fmp4&sig=sample&expire=100&clen=1000")!
         checkMatch(AudioSourceLinks.isResolvedAudioURL(link), "only a resolved signed AAC endpoint passes video-source admission")
         checkMatch(AudioSourceLinks.hasExpired(link, at: Date(timeIntervalSince1970: 101)), "expired media links are distinguishable from recording failures")
