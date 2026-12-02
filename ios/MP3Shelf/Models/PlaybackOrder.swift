@@ -304,6 +304,7 @@ struct PlaybackOrder {
         guard limit > 0, let currentID, !queueIDs.isEmpty else { return [] }
         if loop == .one && unavailableAnchor != currentID { return [] }
         if isShuffled {
+            guard queueIDs.count > 1 else { return [] }
             if remainingShuffle.isEmpty && (unavailableAnchor == currentID || loop == .all) {
                 return Array(nextCycleCandidates(excluding: currentID).prefix(limit))
             }

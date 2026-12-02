@@ -265,6 +265,8 @@ struct PlaybackOrderTests {
             assert(order.next(automatic: true, loop: .all) == songs[0])
             assert(order.next(automatic: true, loop: .off) == nil)
             assert(order.upcomingIDs(limit: 10, loop: .all).isEmpty)
+            assert(order.upcomingIDs(limit: Int.max, loop: .all).isEmpty)
+            assert(order.upcomingIDs(limit: 1, loop: .off).isEmpty)
             assert(!order.canAdvanceAutomatically(loop: .all))
         }
 
