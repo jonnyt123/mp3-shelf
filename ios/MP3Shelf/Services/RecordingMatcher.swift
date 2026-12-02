@@ -122,6 +122,7 @@ enum RecordingSearchParser {
     static func duration(_ text: String) -> Double? {
         let parts = text.trimmingCharacters(in: .whitespacesAndNewlines).split(separator: ":", omittingEmptySubsequences: false)
         guard (2...3).contains(parts.count), parts.allSatisfy({ !$0.isEmpty && $0.allSatisfy(\.isNumber) }) else { return nil }
+        guard parts.dropFirst().allSatisfy({ $0.utf8.count == 2 }) else { return nil }
         let numbers = parts.compactMap { Int($0) }
         guard numbers.count == parts.count, numbers.last! < 60,
               parts.count == 2 || numbers[1] < 60 else { return nil }
