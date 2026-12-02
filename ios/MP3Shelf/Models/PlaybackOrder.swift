@@ -252,15 +252,17 @@ struct PlaybackOrder {
     /// Place an already queued recording immediately after the current song.
     @discardableResult
     mutating func playNext(_ id: UUID) -> Bool {
-        guard let currentID, id != currentID,
-              let currentIndex = queueIDs.firstIndex(of: currentID),
-              let index = queueIDs.firstIndex(of: id) else { return false }
+        guard let currentID, id != currentID else { return false }
         if isShuffled {
+            // Pending shuffle entries are already members of the live queue.
             guard let pending = remainingShuffle.firstIndex(of: id) else { return false }
+            if pending == 0 { return true }
             remainingShuffle.remove(at: pending)
             remainingShuffle.insert(id, at: 0)
             return true
         }
+        guard let currentIndex = queueIDs.firstIndex(of: currentID),
+              let index = queueIDs.firstIndex(of: id) else { return false }
         // Only visible upcoming rows may be promoted. A delayed action for
         // a previously played row must not rewrite listening history.
         let recovering = unavailableAnchor == currentID && currentIndex == queueIDs.count - 1
