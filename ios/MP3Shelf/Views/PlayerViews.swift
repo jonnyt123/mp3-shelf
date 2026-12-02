@@ -463,6 +463,7 @@ struct NowPlayingView: View {
                                         Image(systemName: "backward.end.fill")
                                             .font(.system(size: 25, weight: .medium))
                                             .frame(width: 44, height: 56)
+                                            .contentShape(Rectangle())
                                     }
                                     .accessibilityLabel("Previous track")
                                     .accessibilityHint("Restart the current recording or play the previous recording")
@@ -483,6 +484,7 @@ struct NowPlayingView: View {
                                         Image(systemName: "forward.end.fill")
                                             .font(.system(size: 25, weight: .medium))
                                             .frame(width: 44, height: 56)
+                                            .contentShape(Rectangle())
                                     }
                                     .accessibilityLabel("Next track")
                                     .accessibilityHint("Skip to the next recording in playback order")
