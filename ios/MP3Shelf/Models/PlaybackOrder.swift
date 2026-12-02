@@ -33,7 +33,7 @@ struct PlaybackOrder {
         isShuffled = shuffled
         playHistory.removeAll(keepingCapacity: true)
         remainingShuffle = shuffled ? queueIDs.filter { $0 != current }.shuffled() : []
-        nextCycleOrder = queueIDs.shuffled()
+        nextCycleOrder = shuffled ? queueIDs.shuffled() : []
     }
 
     // Once playback moves away from a deleted recording, discard its positional
@@ -57,7 +57,7 @@ struct PlaybackOrder {
         guard id != unavailableAnchor else { return }
         if !queueIDs.contains(id) {
             queueIDs.append(id)
-            nextCycleOrder.append(id)
+            if isShuffled { nextCycleOrder.append(id) }
         }
         if let currentID, currentID != id && unavailableAnchor != currentID { playHistory.append(currentID) }
         finishSelection(id)
@@ -69,7 +69,7 @@ struct PlaybackOrder {
         isShuffled = enabled
         playHistory.removeAll(keepingCapacity: true)
         remainingShuffle = enabled ? playableIDs.filter { $0 != currentID }.shuffled() : []
-        nextCycleOrder = playableIDs.shuffled()
+        nextCycleOrder = enabled ? playableIDs.shuffled() : []
     }
 
     mutating func retainAvailable(_ available: Set<UUID>) {
