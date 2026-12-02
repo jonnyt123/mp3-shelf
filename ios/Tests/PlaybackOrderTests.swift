@@ -258,6 +258,16 @@ struct PlaybackOrderTests {
         order.retainAvailable(Set([songs[1]]))
         assert(!order.canAdvanceAutomatically(loop: .all))
 
+        // A single shuffled recording repeats without creating a pending cycle.
+        order.reset(queue: [songs[0]], current: songs[0], shuffled: true)
+        for _ in 0..<100 {
+            assert(order.next(automatic: false, loop: .off) == songs[0])
+            assert(order.next(automatic: true, loop: .all) == songs[0])
+            assert(order.next(automatic: true, loop: .off) == nil)
+            assert(order.upcomingIDs(limit: 10, loop: .all).isEmpty)
+            assert(!order.canAdvanceAutomatically(loop: .all))
+        }
+
         // At a Repeat All shuffle boundary, expose eligible next-cycle candidates.
         order.reset(queue: [songs[0], songs[1]], current: songs[0], shuffled: true)
         assert(order.next(automatic: true, loop: .off) == songs[1])
