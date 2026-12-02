@@ -101,6 +101,9 @@ struct PlaybackOrder {
         guard let currentID, !queueIDs.isEmpty else { return nil }
         if automatic && loop == .one && unavailableAnchor != currentID { return currentID }
         if isShuffled {
+            if queueIDs.count == 1 && remainingShuffle.isEmpty {
+                return unavailableAnchor == currentID || (automatic && loop == .off) ? nil : currentID
+            }
             if remainingShuffle.isEmpty {
                 // A deleted current recording is not a completed shuffle cycle.
                 // Recover from the surviving library even with Repeat Off, for
