@@ -210,6 +210,24 @@ struct PlaybackOrderTests {
         assert(order.editableUpcomingIDs(limit: 3) == Array(libraryQueue.prefix(3)))
         assert(order.next(automatic: true, loop: .off) == libraryQueue[0])
 
+        // Repeated sequential promotions preserve history and recovery order.
+        order.reset(queue: libraryQueue, current: libraryQueue[1], shuffled: false)
+        assert(order.playNext(last))
+        let promoted = order.queueIDs
+        for _ in 0..<100 { assert(order.playNext(last)) }
+        assert(order.queueIDs == promoted)
+        assert(!order.playNext(libraryQueue[0]))
+        assert(order.next(automatic: true, loop: .off) == last)
+        assert(order.previous(loop: .off) == libraryQueue[1])
+        order.reset(queue: songs, current: songs[5], shuffled: false)
+        order.retainAvailable(Set(songs.dropLast()))
+        assert(order.playNext(songs[0]))
+        assert(order.playNext(songs[3]))
+        assert(order.playNext(songs[3]))
+        assert(order.editableUpcomingIDs() == [songs[3], songs[0], songs[1], songs[2], songs[4]])
+        assert(order.next(automatic: true, loop: .off) == songs[3])
+        assert(!order.queueIDs.contains(songs[5]))
+
         // Manual wrapping and Repeat All must select the same first survivor.
         for automatic in [false, true] {
             order.reset(queue: libraryQueue, current: last, shuffled: false)

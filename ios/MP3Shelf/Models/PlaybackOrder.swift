@@ -267,15 +267,12 @@ struct PlaybackOrder {
         // a previously played row must not rewrite listening history.
         let recovering = unavailableAnchor == currentID && currentIndex == queueIDs.count - 1
         guard index > currentIndex || (recovering && index < currentIndex) else { return false }
+        let target = recovering ? 0 : currentIndex + 1
+        if index == target { return true }
+        // Normal promotion removes only a successor, leaving currentIndex
+        // unchanged. Wrapped recovery always inserts before the first survivor.
         queueIDs.remove(at: index)
-        if recovering {
-            // Keep the deleted anchor last. Recovery wraps to the first
-            // survivor, then advances normally through the remaining queue.
-            queueIDs.insert(id, at: 0)
-            return true
-        }
-        let target = queueIDs.firstIndex(of: currentID) ?? currentIndex
-        queueIDs.insert(id, at: min(target + 1, queueIDs.count))
+        queueIDs.insert(id, at: target)
         return true
     }
 
