@@ -19,8 +19,8 @@ enum LyricsParser {
                                                    options: .caseInsensitive)
         var offsets = Set<Int>()
         var items: [(TimeInterval?, String)] = []
-        let input = content.hasPrefix("\u{FEFF}") ? String(content.dropFirst()) : content
-        for original in input.components(separatedBy: .newlines) {
+        for rawLine in content.components(separatedBy: .newlines) {
+            let original = rawLine.hasPrefix("\u{FEFF}") ? String(rawLine.dropFirst()) : rawLine
             let range = NSRange(original.startIndex..<original.endIndex, in: original)
             if let match = offsetRegex.firstMatch(in: original, range: range) {
                 // A global offset must fit within the supported LRC time range.

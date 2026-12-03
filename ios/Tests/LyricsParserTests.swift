@@ -60,6 +60,9 @@ struct LyricsParserTests {
         let oversizedMinutes = LyricsParser.parse("[999999999999999999999:01]Untimed words\n[1234:02][00:03.5]Timed words")
         expect(oversizedMinutes.map(\.time) == [3.5, nil], "oversized minutes do not hide subsequent valid tags")
         expect(oversizedMinutes.map(\.text) == ["Timed words", "Untimed words"], "oversized minutes preserve lyric text")
+        let concatenated = LyricsParser.parse("[00:01]First\n\u{FEFF}[ar:Someone]\n\u{FEFF}[00:02]Second")
+        expect(concatenated.map(\.text) == ["First", "Second"], "line-leading BOM does not expose metadata")
+        expect(concatenated.map(\.time) == [1, 2], "line-leading BOM preserves synchronized timestamps")
         print("Lyrics parsing tests passed")
     }
 }
