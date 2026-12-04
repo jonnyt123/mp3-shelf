@@ -238,6 +238,16 @@ struct PlaybackOrderTests {
             order.setShuffle(false)
         }
 
+        // At a shuffle boundary only Repeat All can advance to a different
+        // recording. Pruning to the current recording removes that option.
+        order.reset(queue: Array(songs.prefix(2)), current: songs[0], shuffled: true)
+        assert(order.next(automatic: true, loop: .off) == songs[1])
+        assert(!order.canAdvanceAutomatically(loop: .off))
+        assert(!order.canAdvanceAutomatically(loop: .one))
+        assert(order.canAdvanceAutomatically(loop: .all))
+        order.retainAvailable(Set([songs[1]]))
+        assert(!order.canAdvanceAutomatically(loop: .all))
+
         // At a Repeat All shuffle boundary, expose eligible next-cycle candidates.
         order.reset(queue: [songs[0], songs[1]], current: songs[0], shuffled: true)
         assert(order.next(automatic: true, loop: .off) == songs[1])

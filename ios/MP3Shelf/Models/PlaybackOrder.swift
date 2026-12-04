@@ -278,8 +278,7 @@ struct PlaybackOrder {
         if loop == .one && unavailableAnchor != currentID { return false }
         if isShuffled {
             return !remainingShuffle.isEmpty
-                || (unavailableAnchor == currentID && playableIDs.contains { $0 != currentID })
-                || (loop == .all && playableIDs.contains { $0 != currentID })
+                || ((unavailableAnchor == currentID || loop == .all) && queueIDs.count > 1)
         }
         guard let index = queueIDs.firstIndex(of: currentID) else { return false }
         // With distinct queue IDs and an anchor only at currentID, another
