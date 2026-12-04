@@ -1,0 +1,23 @@
+{
+  "kind": "edit",
+  "lane": "ux",
+  "parent": "86ab4f5b36b3e034271990095f632297073086a4",
+  "message": "Make full seek button frames tappable",
+  "edits": [
+    {
+      "path": "ios/MP3Shelf/Views/PlayerViews.swift",
+      "before": "Label(\"Back 15 seconds\", systemImage: \"gobackward.15\")\n                                            .labelStyle(.iconOnly).frame(minWidth: 44, minHeight: 44)",
+      "after": "Label(\"Back 15 seconds\", systemImage: \"gobackward.15\")\n                                            .labelStyle(.iconOnly).frame(minWidth: 44, minHeight: 44)\n                                            .contentShape(Rectangle())"
+    },
+    {
+      "path": "ios/MP3Shelf/Views/PlayerViews.swift",
+      "before": "Label(\"Forward 15 seconds\", systemImage: \"goforward.15\")\n                                            .labelStyle(.iconOnly).frame(minWidth: 44, minHeight: 44)",
+      "after": "Label(\"Forward 15 seconds\", systemImage: \"goforward.15\")\n                                            .labelStyle(.iconOnly).frame(minWidth: 44, minHeight: 44)\n                                            .contentShape(Rectangle())"
+    }
+  ],
+  "origin": {
+    "kind": "scheduled",
+    "slot": "202612040636",
+    "runId": "770d4923-eb28-8333-8d89-0cdb8f0ef10e"
+  }
+}
