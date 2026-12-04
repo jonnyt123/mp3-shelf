@@ -204,6 +204,16 @@ struct PlaybackOrderTests {
         assert(order.editableUpcomingIDs(limit: 3) == Array(libraryQueue.prefix(3)))
         assert(order.next(automatic: true, loop: .off) == libraryQueue[0])
 
+        // Manual wrapping and Repeat All must select the same first survivor.
+        for automatic in [false, true] {
+            order.reset(queue: libraryQueue, current: last, shuffled: false)
+            assert(order.next(automatic: automatic, loop: .all) == libraryQueue[0])
+            order.reset(queue: libraryQueue, current: last, shuffled: false)
+            order.retainAvailable(Set(libraryQueue.dropLast()))
+            assert(order.next(automatic: automatic, loop: .off) == libraryQueue[0])
+            assert(!order.queueIDs.contains(last))
+        }
+
         // A deleted middle anchor advances directly to the next surviving ID.
         order.reset(queue: libraryQueue, current: libraryQueue[1], shuffled: false)
         order.retainAvailable(Set(libraryQueue.filter { $0 != libraryQueue[1] && $0 != libraryQueue[2] }))
