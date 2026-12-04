@@ -394,6 +394,7 @@ struct NowPlayingView: View {
                                     } label: {
                                         Label("Back 15 seconds", systemImage: "gobackward.15")
                                             .labelStyle(.iconOnly).frame(minWidth: 44, minHeight: 44)
+                                            .contentShape(Rectangle())
                                     }
                                     .disabled(seekableDuration == 0 || livePlaybackTime <= 0)
                                     .accessibilityHint("Seek toward the beginning of the current recording")
@@ -406,6 +407,7 @@ struct NowPlayingView: View {
                                     } label: {
                                         Label("Forward 15 seconds", systemImage: "goforward.15")
                                             .labelStyle(.iconOnly).frame(minWidth: 44, minHeight: 44)
+                                            .contentShape(Rectangle())
                                     }
                                     .disabled(seekableDuration == 0 || livePlaybackTime >= seekableDuration)
                                     .accessibilityHint("Seek toward the end of the current recording")
