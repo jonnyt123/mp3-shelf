@@ -63,6 +63,8 @@ struct LyricsParserTests {
         let concatenated = LyricsParser.parse("[00:01]First\n\u{FEFF}[ar:Someone]\n\u{FEFF}[00:02]Second")
         expect(concatenated.map(\.text) == ["First", "Second"], "line-leading BOM does not expose metadata")
         expect(concatenated.map(\.time) == [1, 2], "line-leading BOM preserves synchronized timestamps")
+        let cues = LyricsParser.parse("[Chorus : Everyone]\n[ar:Someone]\n[unknown:metadata]")
+        expect(cues.map(\.text) == ["[Chorus : Everyone]"], "spaced-colon section cues survive conventional metadata filtering")
         print("Lyrics parsing tests passed")
     }
 }
