@@ -1,0 +1,12 @@
+{
+  "kind": "compose",
+  "lane": "integration",
+  "message": "Compose constant-time shuffle boundary readiness and regression coverage",
+  "sourceLane": "playback",
+  "source": "fa943c6e114aa408bac5e1210a76813e4de47939",
+  "origin": {
+    "kind": "scheduled",
+    "slot": "202612041100",
+    "runId": "b602889b-8654-832a-8913-91ac074b39b9"
+  }
+}
