@@ -6,20 +6,26 @@ import unittest
 import uuid
 from http.server import HTTPServer
 from pathlib import Path
+from types import SimpleNamespace
 from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 from unittest.mock import patch
 
 from media_worker import probe
 from mutagen.mp4 import MP4
-from service import Handler, Jobs, digest
+from service import OUTPUT_QUOTA, Handler, Jobs, digest
 
 
 class ServiceTests(unittest.TestCase):
     def setUp(self):
         self.directory = tempfile.TemporaryDirectory()
         self.addCleanup(self.directory.cleanup)
-        self.root = Path(self.directory.name)
+        self.root = Path(self.directory.name).resolve()
+        # Run admission and quota cases against predictable available capacity.
+        disk_usage = patch("service.shutil.disk_usage",
+                           return_value=SimpleNamespace(free=OUTPUT_QUOTA))
+        disk_usage.start()
+        self.addCleanup(disk_usage.stop)
         self.assets = self.root / "assets"
         self.assets.mkdir()
         self.jobs = Jobs(self.root / "data", self.assets)
