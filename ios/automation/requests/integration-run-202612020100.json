@@ -1,0 +1,12 @@
+{
+  "kind": "compose",
+  "lane": "integration",
+  "message": "Integrate lazy shuffle cycle construction and toggle regression",
+  "sourceLane": "playback",
+  "source": "8b65f3d03ffd765420b5b81f2c4367585e7863ce",
+  "origin": {
+    "kind": "scheduled",
+    "slot": "202612020100",
+    "runId": "6445781a-1e10-832a-bda0-bb4099205eb4"
+  }
+}

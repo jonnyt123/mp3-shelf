@@ -1,0 +1,12 @@
+{
+  "kind": "compose",
+  "lane": "integration",
+  "message": "Integrate backward playback navigation and deleted-anchor regressions",
+  "sourceLane": "playback",
+  "source": "ef6fac77579c6d2a9b325af27fb15b3d9b6153c6",
+  "origin": {
+    "kind": "scheduled",
+    "slot": "202612010000",
+    "runId": "974cce76-ff10-8332-ab5e-788072e8409f"
+  }
+}

@@ -1,0 +1,42 @@
+{
+  "kind": "edit",
+  "lane": "playback",
+  "parent": "fa943c6e114aa408bac5e1210a76813e4de47939",
+  "message": "Quarantine incompatible legacy YouTube resolver before network work and retain catalog fallback",
+  "edits": [
+    {
+      "path": "ios/MP3Shelf/Services/NativeAudioEngine.swift",
+      "before": "    static let shared = NativeAudioEngine()\n",
+      "after": "    static let shared = NativeAudioEngine()\n\n    // The bundled player parser is incompatible with the current provider.\n    // Do not run it until an authorized, tested source adapter replaces it.\n    nonisolated static var legacyResolverAvailable: Bool { false }\n\n    nonisolated static func requireLegacyResolver() throws {\n        guard legacyResolverAvailable else { throw Failure.legacyResolverUnavailable }\n    }\n"
+    },
+    {
+      "path": "ios/MP3Shelf/Services/NativeAudioEngine.swift",
+      "before": "        case searchHTTP(Int), unreadableSearch, oversizedSearch, noAudio, mediaResponse(Int, String), changedRecording, extractionFailed(String), networkUnavailable, queueUnavailable",
+      "after": "        case searchHTTP(Int), unreadableSearch, oversizedSearch, noAudio, mediaResponse(Int, String), changedRecording, extractionFailed(String), networkUnavailable, queueUnavailable\n        case legacyResolverUnavailable"
+    },
+    {
+      "path": "ios/MP3Shelf/Services/NativeAudioEngine.swift",
+      "before": "            case .searchHTTP(let code):",
+      "after": "            case .legacyResolverUnavailable: return \"YouTube audio extraction is unavailable in this build. Use authorized catalog downloads or import an audio file from Files.\"\n            case .searchHTTP(let code):"
+    },
+    {
+      "path": "ios/MP3Shelf/Services/NativeAudioEngine.swift",
+      "before": "    func search(for wish: PlaylistWish, allowsCellular: Bool) async throws -> [RecordingCandidate] {\n        let connection",
+      "after": "    func search(for wish: PlaylistWish, allowsCellular: Bool) async throws -> [RecordingCandidate] {\n        try Task.checkCancellation()\n        try Self.requireLegacyResolver()\n        let connection"
+    },
+    {
+      "path": "ios/MP3Shelf/Services/NativeAudioEngine.swift",
+      "before": "                 allowsCellular: Bool, userSelected: Bool = false) async throws -> [AudioCatalogMatch] {\n        guard RecordingMatcher.validID",
+      "after": "                 allowsCellular: Bool, userSelected: Bool = false) async throws -> [AudioCatalogMatch] {\n        try Task.checkCancellation()\n        try Self.requireLegacyResolver()\n        guard RecordingMatcher.validID"
+    },
+    {
+      "path": "ios/Tests/NativeAudioEngineResolverPolicyTests.swift",
+      "before": null,
+      "after": "import Foundation\n\n// Native target regression. No provider requests are performed.\n@main\nenum NativeAudioEngineResolverPolicyTests {\n    static func main() throws {\n        precondition(!NativeAudioEngine.legacyResolverAvailable)\n        do {\n            try NativeAudioEngine.requireLegacyResolver()\n            fatalError(\"Incompatible legacy resolver must not run\")\n        } catch let failure as NativeAudioEngine.Failure {\n            guard case .legacyResolverUnavailable = failure else {\n                fatalError(\"Unexpected resolver failure\")\n            }\n            precondition(!failure.shouldRetrySourceLookup)\n            precondition(failure.localizedDescription.contains(\"authorized catalog\"))\n        }\n        print(\"PASS: legacy resolver is blocked before network work and is non-retryable\")\n    }\n}\n"
+    }
+  ],
+  "origin": {
+    "kind": "manual-recovery",
+    "slot": "202611300224"
+  }
+}

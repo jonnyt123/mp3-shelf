@@ -1,0 +1,18 @@
+{
+  "kind": "edit",
+  "lane": "ux",
+  "parent": "d7650b542a63a3b2eed2530189ba48d39c6313d1",
+  "message": "Adapt playback error recovery actions to narrow available widths",
+  "edits": [
+    {
+      "path": "ios/MP3Shelf/Views/MainView.swift",
+      "before": "                let layout = dynamicTypeSize.isAccessibilitySize\n                    ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4))\n                    : AnyLayout(HStackLayout(spacing: 12))\n                layout {\n                    retryButton\n                    if !dynamicTypeSize.isAccessibilitySize { Spacer(minLength: 12) }\n                    dismissButton\n                }",
+      "after": "                if dynamicTypeSize.isAccessibilitySize {\n                    VStack(alignment: .leading, spacing: 4) {\n                        retryButton\n                        dismissButton\n                    }\n                } else {\n                    ViewThatFits(in: .horizontal) {\n                        HStack(spacing: 12) {\n                            retryButton.fixedSize(horizontal: true, vertical: false)\n                            Spacer(minLength: 12)\n                            dismissButton.fixedSize(horizontal: true, vertical: false)\n                        }\n                        VStack(alignment: .leading, spacing: 4) {\n                            retryButton\n                            dismissButton\n                        }\n                    }\n                }"
+    }
+  ],
+  "origin": {
+    "kind": "scheduled",
+    "slot": "202611300536",
+    "runId": "5036daca-ad2c-832b-a5eb-72b3755d395b"
+  }
+}

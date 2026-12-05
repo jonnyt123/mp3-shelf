@@ -1,0 +1,23 @@
+{
+  "kind": "edit",
+  "lane": "ux",
+  "parent": "4170f4b80c03e39572eae491c96727dec28f56cc",
+  "message": "Make Now Playing secondary action hit areas rectangular",
+  "edits": [
+    {
+      "path": "ios/MP3Shelf/Views/PlayerViews.swift",
+      "before": "Label(\"Lyrics\", systemImage: \"text.quote\")\n                    .font(.subheadline.weight(.semibold))\n                    .frame(maxWidth: .infinity, minHeight: 44, alignment: .center)\n                    .padding(.horizontal, 12)",
+      "after": "Label(\"Lyrics\", systemImage: \"text.quote\")\n                    .font(.subheadline.weight(.semibold))\n                    .frame(maxWidth: .infinity, minHeight: 44, alignment: .center)\n                    .padding(.horizontal, 12)\n                    .contentShape(Rectangle())"
+    },
+    {
+      "path": "ios/MP3Shelf/Views/PlayerViews.swift",
+      "before": "Label(\"Share song\", systemImage: \"square.and.arrow.up\")\n                    .font(.subheadline.weight(.semibold))\n                    .frame(maxWidth: .infinity, minHeight: 44, alignment: .center)\n                    .padding(.horizontal, 12)",
+      "after": "Label(\"Share song\", systemImage: \"square.and.arrow.up\")\n                    .font(.subheadline.weight(.semibold))\n                    .frame(maxWidth: .infinity, minHeight: 44, alignment: .center)\n                    .padding(.horizontal, 12)\n                    .contentShape(Rectangle())"
+    }
+  ],
+  "origin": {
+    "kind": "scheduled",
+    "slot": "202611302036",
+    "runId": "e53970b0-79cc-8323-b536-454deff710d3"
+  }
+}

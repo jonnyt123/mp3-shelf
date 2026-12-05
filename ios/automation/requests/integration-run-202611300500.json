@@ -1,0 +1,12 @@
+{
+  "kind": "compose",
+  "lane": "integration",
+  "message": "Integrate sequential queue successor optimization and deleted-anchor regression",
+  "sourceLane": "playback",
+  "source": "8a32335582ad4e5f7274e697eedc3c9c0dd034e6",
+  "origin": {
+    "kind": "scheduled",
+    "slot": "202611300500",
+    "runId": "162949a4-d9b4-8326-af59-009206461060"
+  }
+}

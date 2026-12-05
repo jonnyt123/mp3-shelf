@@ -1,0 +1,18 @@
+{
+  "kind": "edit",
+  "lane": "ux",
+  "parent": "9a7436d70ef78f901e66b701028130cb04c259b4",
+  "message": "Improve favorite button touch area and VoiceOver status",
+  "edits": [
+    {
+      "path": "ios/MP3Shelf/Views/PlayerViews.swift",
+      "before": "                .overlay(Circle().strokeBorder(ShelfTheme.border, lineWidth: 1))\n        }\n        .accessibilityLabel(track.isFavorite ? \"Remove favorite\" : \"Add favorite\")\n        .accessibilityHint(\"Double tap to update this song in your favorites\")",
+      "after": "                .overlay(Circle().strokeBorder(ShelfTheme.border, lineWidth: 1))\n                .contentShape(Rectangle())\n        }\n        .accessibilityLabel(track.isFavorite ? \"Remove favorite\" : \"Add favorite\")\n        .accessibilityValue(track.isFavorite ? \"Favorited\" : \"Not favorited\")\n        .accessibilityHint(\"Updates this song in your favorites\")"
+    }
+  ],
+  "origin": {
+    "kind": "scheduled",
+    "slot": "202612010436",
+    "runId": "2fec59f5-490c-8323-8a57-9912c5573afa"
+  }
+}

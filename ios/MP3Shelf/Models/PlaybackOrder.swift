@@ -33,7 +33,7 @@ struct PlaybackOrder {
         isShuffled = shuffled
         playHistory.removeAll(keepingCapacity: true)
         remainingShuffle = shuffled ? queueIDs.filter { $0 != current }.shuffled() : []
-        nextCycleOrder = queueIDs.shuffled()
+        nextCycleOrder = shuffled ? queueIDs.shuffled() : []
     }
 
     // Once playback moves away from a deleted recording, discard its positional
@@ -57,7 +57,7 @@ struct PlaybackOrder {
         guard id != unavailableAnchor else { return }
         if !queueIDs.contains(id) {
             queueIDs.append(id)
-            nextCycleOrder.append(id)
+            if isShuffled { nextCycleOrder.append(id) }
         }
         if let currentID, currentID != id && unavailableAnchor != currentID { playHistory.append(currentID) }
         finishSelection(id)
@@ -69,7 +69,7 @@ struct PlaybackOrder {
         isShuffled = enabled
         playHistory.removeAll(keepingCapacity: true)
         remainingShuffle = enabled ? playableIDs.filter { $0 != currentID }.shuffled() : []
-        nextCycleOrder = playableIDs.shuffled()
+        nextCycleOrder = enabled ? playableIDs.shuffled() : []
     }
 
     mutating func retainAvailable(_ available: Set<UUID>) {
@@ -118,13 +118,16 @@ struct PlaybackOrder {
             return nextID
         }
         guard let index = queueIDs.firstIndex(of: currentID) else { return nil }
-        let candidates = queueIDs.dropFirst(index + 1).filter { $0 != unavailableAnchor }
+        // Only the current position can be an unavailable anchor, so the
+        // adjacent queue entry is playable without copying the entire suffix.
         let nextID: UUID
-        if let first = candidates.first {
-            nextID = first
+        if index + 1 < queueIDs.count {
+            nextID = queueIDs[index + 1]
         } else if automatic && loop == .off && unavailableAnchor != currentID {
             return nil
-        } else if let first = playableIDs.first {
+        } else if let first = queueIDs.first, first != unavailableAnchor {
+            // At the final position, the first entry is playable unless it
+            // is the sole deleted anchor. Avoid filtering the entire queue.
             nextID = first
         } else {
             return nil
@@ -157,9 +160,17 @@ struct PlaybackOrder {
             return previousID
         }
         guard let index = queueIDs.firstIndex(of: currentID) else { return nil }
-        let preceding = queueIDs.prefix(index).filter { $0 != unavailableAnchor }
-        let previousID = preceding.last ?? (loop == .all ? playableIDs.last : playableIDs.first)
-        guard let previousID else { return nil }
+        // The only unavailable position is the current anchor. Back at the
+        // beginning must skip that anchor rather than select it again.
+        let previousID: UUID
+        if index > 0 {
+            previousID = queueIDs[index - 1]
+        } else if unavailableAnchor == currentID {
+            guard queueIDs.count > 1 else { return nil }
+            previousID = loop == .all ? queueIDs[queueIDs.count - 1] : queueIDs[1]
+        } else {
+            previousID = loop == .all ? queueIDs[queueIDs.count - 1] : currentID
+        }
         finishSelection(previousID)
         return previousID
     }
@@ -269,13 +280,13 @@ struct PlaybackOrder {
         if loop == .one && unavailableAnchor != currentID { return false }
         if isShuffled {
             return !remainingShuffle.isEmpty
-                || (unavailableAnchor == currentID && playableIDs.contains { $0 != currentID })
-                || (loop == .all && playableIDs.contains { $0 != currentID })
+                || ((unavailableAnchor == currentID || loop == .all) && queueIDs.count > 1)
         }
         guard let index = queueIDs.firstIndex(of: currentID) else { return false }
-        return queueIDs.dropFirst(index + 1).contains { $0 != unavailableAnchor }
-            || (unavailableAnchor == currentID && !playableIDs.isEmpty)
-            || (loop == .all && playableIDs.contains { $0 != currentID })
+        // With distinct queue IDs and an anchor only at currentID, another
+        // position is necessarily playable. Avoid scanning large queues.
+        return index + 1 < queueIDs.count
+            || ((unavailableAnchor == currentID || loop == .all) && queueIDs.count > 1)
     }
 
     private func nextCycleCandidates(excluding current: UUID) -> [UUID] {

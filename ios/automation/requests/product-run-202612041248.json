@@ -1,0 +1,23 @@
+{
+  "kind": "edit",
+  "lane": "product",
+  "parent": "9e9a173e65b0d699089b7ac5b23004e2ff1b33d6",
+  "message": "Preserve spaced-colon lyric section cues",
+  "edits": [
+    {
+      "path": "ios/MP3Shelf/Services/LyricsParser.swift",
+      "before": "let metadata = text.range(of: #\"^\\[[A-Za-z][A-Za-z0-9_-]*\\s*:[^\\]]*\\]$\"#, options: .regularExpression)",
+      "after": "let metadata = text.range(of: #\"^\\[[A-Za-z][A-Za-z0-9_-]*:[^\\]]*\\]$\"#, options: .regularExpression)"
+    },
+    {
+      "path": "ios/Tests/LyricsParserTests.swift",
+      "before": "        print(\"Lyrics parsing tests passed\")",
+      "after": "        let cues = LyricsParser.parse(\"[Chorus : Everyone]\\n[ar:Someone]\\n[unknown:metadata]\")\n        expect(cues.map(\\.text) == [\"[Chorus : Everyone]\"], \"spaced-colon section cues survive conventional metadata filtering\")\n        print(\"Lyrics parsing tests passed\")"
+    }
+  ],
+  "origin": {
+    "kind": "scheduled",
+    "slot": "202612041248",
+    "runId": "60f537b3-e8dc-8328-ab70-0e1cb5418c0c"
+  }
+}

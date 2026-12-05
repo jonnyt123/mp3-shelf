@@ -1,0 +1,23 @@
+{
+  "kind": "edit",
+  "lane": "playback",
+  "parent": "67fbbabaf81c801f3dc454ee69d9d51b650a285b",
+  "message": "Avoid rebuilding single-recording shuffle cycles",
+  "edits": [
+    {
+      "path": "ios/MP3Shelf/Models/PlaybackOrder.swift",
+      "before": "        if isShuffled {\n            if remainingShuffle.isEmpty {",
+      "after": "        if isShuffled {\n            if queueIDs.count == 1 && remainingShuffle.isEmpty {\n                return unavailableAnchor == currentID || (automatic && loop == .off) ? nil : currentID\n            }\n            if remainingShuffle.isEmpty {"
+    },
+    {
+      "path": "ios/Tests/PlaybackOrderTests.swift",
+      "before": "        // At a Repeat All shuffle boundary, expose eligible next-cycle candidates.",
+      "after": "        // A single shuffled recording repeats without creating a pending cycle.\n        order.reset(queue: [songs[0]], current: songs[0], shuffled: true)\n        for _ in 0..<100 {\n            assert(order.next(automatic: false, loop: .off) == songs[0])\n            assert(order.next(automatic: true, loop: .all) == songs[0])\n            assert(order.next(automatic: true, loop: .off) == nil)\n            assert(order.upcomingIDs(limit: 10, loop: .all).isEmpty)\n            assert(!order.canAdvanceAutomatically(loop: .all))\n        }\n\n        // At a Repeat All shuffle boundary, expose eligible next-cycle candidates."
+    }
+  ],
+  "origin": {
+    "kind": "scheduled",
+    "slot": "202612020912",
+    "runId": "d78b90f6-25e4-832f-a8b6-01a96c4f6cbd"
+  }
+}

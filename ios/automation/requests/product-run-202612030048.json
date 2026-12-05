@@ -1,0 +1,23 @@
+{
+  "kind": "edit",
+  "lane": "product",
+  "parent": "0a3efa1419f173f02f2140c5bdf1ce4dd3e567ff",
+  "message": "Handle line-leading BOMs in concatenated lyrics",
+  "edits": [
+    {
+      "path": "ios/MP3Shelf/Services/LyricsParser.swift",
+      "before": "        let input = content.hasPrefix(\"\\u{FEFF}\") ? String(content.dropFirst()) : content\n        for original in input.components(separatedBy: .newlines) {",
+      "after": "        for rawLine in content.components(separatedBy: .newlines) {\n            let original = rawLine.hasPrefix(\"\\u{FEFF}\") ? String(rawLine.dropFirst()) : rawLine"
+    },
+    {
+      "path": "ios/Tests/LyricsParserTests.swift",
+      "before": "        print(\"Lyrics parsing tests passed\")",
+      "after": "        let concatenated = LyricsParser.parse(\"[00:01]First\\n\\u{FEFF}[ar:Someone]\\n\\u{FEFF}[00:02]Second\")\n        expect(concatenated.map(\\.text) == [\"First\", \"Second\"], \"line-leading BOM does not expose metadata\")\n        expect(concatenated.map(\\.time) == [1, 2], \"line-leading BOM preserves synchronized timestamps\")\n        print(\"Lyrics parsing tests passed\")"
+    }
+  ],
+  "origin": {
+    "kind": "scheduled",
+    "slot": "202612030048",
+    "runId": "2d884f87-b760-8320-b5d0-2904bb5c7c02"
+  }
+}

@@ -1,0 +1,23 @@
+{
+  "kind": "edit",
+  "lane": "playback",
+  "parent": "e70ddd06f67e5e88c186215dd2fc5865485ac76a",
+  "message": "Avoid redundant sequential Play Next queue mutations and scans",
+  "edits": [
+    {
+      "path": "ios/MP3Shelf/Models/PlaybackOrder.swift",
+      "before": "        queueIDs.remove(at: index)\n        if recovering {\n            // Keep the deleted anchor last. Recovery wraps to the first\n            // survivor, then advances normally through the remaining queue.\n            queueIDs.insert(id, at: 0)\n            return true\n        }\n        let target = queueIDs.firstIndex(of: currentID) ?? currentIndex\n        queueIDs.insert(id, at: min(target + 1, queueIDs.count))",
+      "after": "        let target = recovering ? 0 : currentIndex + 1\n        if index == target { return true }\n        // Normal promotion removes only a successor, leaving currentIndex\n        // unchanged. Wrapped recovery always inserts before the first survivor.\n        queueIDs.remove(at: index)\n        queueIDs.insert(id, at: target)"
+    },
+    {
+      "path": "ios/Tests/PlaybackOrderTests.swift",
+      "before": "        // Manual wrapping and Repeat All must select the same first survivor.",
+      "after": "        // Repeated sequential promotions preserve history and recovery order.\n        order.reset(queue: libraryQueue, current: libraryQueue[1], shuffled: false)\n        assert(order.playNext(last))\n        let promoted = order.queueIDs\n        for _ in 0..<100 { assert(order.playNext(last)) }\n        assert(order.queueIDs == promoted)\n        assert(!order.playNext(libraryQueue[0]))\n        assert(order.next(automatic: true, loop: .off) == last)\n        assert(order.previous(loop: .off) == libraryQueue[1])\n        order.reset(queue: songs, current: songs[5], shuffled: false)\n        order.retainAvailable(Set(songs.dropLast()))\n        assert(order.playNext(songs[0]))\n        assert(order.playNext(songs[3]))\n        assert(order.playNext(songs[3]))\n        assert(order.editableUpcomingIDs() == [songs[3], songs[0], songs[1], songs[2], songs[4]])\n        assert(order.next(automatic: true, loop: .off) == songs[3])\n        assert(!order.queueIDs.contains(songs[5]))\n\n        // Manual wrapping and Repeat All must select the same first survivor."
+    }
+  ],
+  "origin": {
+    "kind": "scheduled",
+    "slot": "202612030712",
+    "runId": "00021b5f-7d50-8327-b997-3f8aec91e158"
+  }
+}

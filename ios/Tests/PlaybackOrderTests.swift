@@ -204,6 +204,60 @@ struct PlaybackOrderTests {
         assert(order.editableUpcomingIDs(limit: 3) == Array(libraryQueue.prefix(3)))
         assert(order.next(automatic: true, loop: .off) == libraryQueue[0])
 
+        // Manual wrapping and Repeat All must select the same first survivor.
+        for automatic in [false, true] {
+            order.reset(queue: libraryQueue, current: last, shuffled: false)
+            assert(order.next(automatic: automatic, loop: .all) == libraryQueue[0])
+            order.reset(queue: libraryQueue, current: last, shuffled: false)
+            order.retainAvailable(Set(libraryQueue.dropLast()))
+            assert(order.next(automatic: automatic, loop: .off) == libraryQueue[0])
+            assert(!order.queueIDs.contains(last))
+        }
+
+        // A deleted middle anchor advances directly to the next surviving ID.
+        order.reset(queue: libraryQueue, current: libraryQueue[1], shuffled: false)
+        order.retainAvailable(Set(libraryQueue.filter { $0 != libraryQueue[1] && $0 != libraryQueue[2] }))
+        assert(order.canAdvanceAutomatically(loop: .off))
+        assert(order.next(automatic: true, loop: .off) == libraryQueue[3])
+        assert(!order.queueIDs.contains(libraryQueue[1]))
+        assert(order.upcomingIDs(limit: 2, loop: .off) == Array(libraryQueue[4...5]))
+
+        // Back across a deleted first anchor must choose a survivor in either loop mode.
+        for loop in [PlaybackLoopMode.off, .all] {
+            order.reset(queue: Array(libraryQueue.prefix(3)), current: libraryQueue[0], shuffled: false)
+            order.retainAvailable(Set(libraryQueue[1...2]))
+            assert(order.previous(loop: loop) == (loop == .all ? libraryQueue[2] : libraryQueue[1]))
+            assert(!order.queueIDs.contains(libraryQueue[0]))
+        }
+        order.reset(queue: libraryQueue, current: libraryQueue[9_999], shuffled: false)
+        assert(order.previous(loop: .off) == libraryQueue[9_998])
+
+        // Build shuffle cycles from the edited sequential queue on each enable.
+        order.reset(queue: Array(songs.prefix(3)), current: songs[0], shuffled: false)
+        assert(order.removeUpcoming(songs[1]))
+        order.select(songs[3])
+        for _ in 0..<2 {
+            order.setShuffle(true)
+            let start = order.currentID!
+            var cycle = [start]
+            while let song = order.next(automatic: true, loop: .off) { cycle.append(song) }
+            assert(cycle.count == 3 && Set(cycle) == Set([songs[0], songs[2], songs[3]]))
+            let boundaryPreview = order.upcomingIDs(limit: 3, loop: .all)
+            assert(boundaryPreview.count == 2 && !boundaryPreview.contains(order.currentID!))
+            for song in boundaryPreview { assert(order.next(automatic: true, loop: .all) == song) }
+            order.setShuffle(false)
+        }
+
+        // At a shuffle boundary only Repeat All can advance to a different
+        // recording. Pruning to the current recording removes that option.
+        order.reset(queue: Array(songs.prefix(2)), current: songs[0], shuffled: true)
+        assert(order.next(automatic: true, loop: .off) == songs[1])
+        assert(!order.canAdvanceAutomatically(loop: .off))
+        assert(!order.canAdvanceAutomatically(loop: .one))
+        assert(order.canAdvanceAutomatically(loop: .all))
+        order.retainAvailable(Set([songs[1]]))
+        assert(!order.canAdvanceAutomatically(loop: .all))
+
         // At a Repeat All shuffle boundary, expose eligible next-cycle candidates.
         order.reset(queue: [songs[0], songs[1]], current: songs[0], shuffled: true)
         assert(order.next(automatic: true, loop: .off) == songs[1])

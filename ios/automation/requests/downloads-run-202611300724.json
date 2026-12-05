@@ -1,0 +1,23 @@
+{
+  "kind": "edit",
+  "lane": "downloads",
+  "parent": "d79e43a3a58d8d2aaabd7702912e743a40794298",
+  "message": "Reject malformed recording identifiers using exact ASCII byte validation",
+  "edits": [
+    {
+      "path": "ios/MP3Shelf/Services/RecordingMatcher.swift",
+      "before": "        id.range(of: #\"^[A-Za-z0-9_-]{11}$\"#, options: .regularExpression) != nil",
+      "after": "        id.utf8.count == 11 && id.utf8.allSatisfy { byte in\n            (65...90).contains(byte) || (97...122).contains(byte) ||\n                (48...57).contains(byte) || byte == 45 || byte == 95\n        }"
+    },
+    {
+      "path": "ios/Tests/RecordingMatcherTests.swift",
+      "before": "    static func main() throws {\n",
+      "after": "    static func main() throws {\n        checkMatch(RecordingMatcher.validID(\"Abc_123-XYZ\"), \"ASCII recording ID accepted\")\n        for invalid in [\"abcdefghijk\\n\", \"abcdefghijk\\r\", \"abcdefghij\", \"abcdefghijkl\", \"abcdefghijé\", \"abcdefghij!\"] {\n            checkMatch(!RecordingMatcher.validID(invalid), \"malformed recording ID rejected\")\n        }\n"
+    }
+  ],
+  "origin": {
+    "kind": "scheduled",
+    "slot": "202611300724",
+    "runId": "2efe594e-0260-832b-b320-49ba077162f5"
+  }
+}

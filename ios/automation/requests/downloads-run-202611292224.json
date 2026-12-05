@@ -1,0 +1,18 @@
+{
+  "kind": "edit",
+  "lane": "downloads",
+  "parent": "efc6060838771b58aa69b2802330eb434a522854",
+  "message": "Check cancellation before each Spotify track page request",
+  "edits": [
+    {
+      "path": "ios/MP3Shelf/Services/SpotifyService.swift",
+      "before": "        var unavailableCount = 0\n        var visitedPages = Set<URL>()\n        while let url = next {\n",
+      "after": "        var unavailableCount = 0\n        var visitedPages = Set<URL>()\n        while let url = next {\n            try Task.checkCancellation()\n"
+    }
+  ],
+  "origin": {
+    "kind": "scheduled",
+    "slot": "202611292224",
+    "runId": "d70998c5-2dfc-8325-991c-79c5399daa5c"
+  }
+}

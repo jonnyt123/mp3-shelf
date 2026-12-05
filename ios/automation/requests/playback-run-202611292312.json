@@ -1,0 +1,32 @@
+{
+  "kind": "edit",
+  "lane": "playback",
+  "parent": "ef6fac77579c6d2a9b325af27fb15b3d9b6153c6",
+  "message": "Avoid building unused shuffle cycles during sequential playback",
+  "edits": [
+    {
+      "path": "ios/MP3Shelf/Models/PlaybackOrder.swift",
+      "before": "nextCycleOrder = queueIDs.shuffled()",
+      "after": "nextCycleOrder = shuffled ? queueIDs.shuffled() : []"
+    },
+    {
+      "path": "ios/MP3Shelf/Models/PlaybackOrder.swift",
+      "before": "            nextCycleOrder.append(id)",
+      "after": "            if isShuffled { nextCycleOrder.append(id) }"
+    },
+    {
+      "path": "ios/MP3Shelf/Models/PlaybackOrder.swift",
+      "before": "        nextCycleOrder = playableIDs.shuffled()\n    }\n\n    mutating func retainAvailable",
+      "after": "        nextCycleOrder = enabled ? playableIDs.shuffled() : []\n    }\n\n    mutating func retainAvailable"
+    },
+    {
+      "path": "ios/Tests/PlaybackOrderTests.swift",
+      "before": "        // At a Repeat All shuffle boundary, expose eligible next-cycle candidates.",
+      "after": "        // Build shuffle cycles from the edited sequential queue on each enable.\n        order.reset(queue: Array(songs.prefix(3)), current: songs[0], shuffled: false)\n        assert(order.removeUpcoming(songs[1]))\n        order.select(songs[3])\n        for _ in 0..<2 {\n            order.setShuffle(true)\n            let start = order.currentID!\n            var cycle = [start]\n            while let song = order.next(automatic: true, loop: .off) { cycle.append(song) }\n            assert(cycle.count == 3 && Set(cycle) == Set([songs[0], songs[2], songs[3]]))\n            let boundaryPreview = order.upcomingIDs(limit: 3, loop: .all)\n            assert(boundaryPreview.count == 2 && !boundaryPreview.contains(order.currentID!))\n            for song in boundaryPreview { assert(order.next(automatic: true, loop: .all) == song) }\n            order.setShuffle(false)\n        }\n\n        // At a Repeat All shuffle boundary, expose eligible next-cycle candidates."
+    }
+  ],
+  "origin": {
+    "kind": "manual-recovery",
+    "slot": "202611292312"
+  }
+}

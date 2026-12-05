@@ -1,0 +1,22 @@
+{
+  "kind": "edit",
+  "lane": "downloads",
+  "parent": "7ca43df93217265d18460b8d97d371ba085c02a8",
+  "message": "Validate single-envelope Spotify recording identity before fallback",
+  "edits": [
+    {
+      "path": "ios/MP3Shelf/Services/SpotifyService.swift",
+      "before": "        let primary = valid(item)\n        let legacy = valid(track)\n        guard let primary else { return legacy }",
+      "after": "        // Validate direct IDs even when only one envelope is usable.\n        // A contradictory track must not authorize discovery via fallback.\n        func hasConsistentIdentity(_ candidate: SpotifyTrack?) -> Bool {\n            guard let candidate, candidate.type == \"track\", let id = candidate.id else { return true }\n            guard id.utf8.count == 22, id.utf8.allSatisfy({\n                (48...57).contains($0) || (65...90).contains($0) || (97...122).contains($0)\n            }) else { return false }\n            if let url = candidate.external_urls?.spotify {\n                return SpotifyTrackLinks.canonicalURL(url) == \"https://open.spotify.com/track/\\(id)\"\n            }\n            return true\n        }\n        guard hasConsistentIdentity(item), hasConsistentIdentity(track) else { return nil }\n        let primary = valid(item)\n        let legacy = valid(track)\n        guard let primary else { return legacy }"
+    },
+    {
+      "path": "ios/Tests/SpotifyUnavailableRecordingTests.swift",
+      "before": "try verify(\"malformed direct ID is not agreement\", track([\"id\":\"bad\"]), valid, false)",
+      "after": "try verify(\"malformed direct ID is not agreement\", track([\"id\":\"bad\"]), valid, false)\ntry verify(\"single direct ID\", track([\"id\":idA]), nil, true)\ntry verify(\"single malformed direct ID\", nil, track([\"id\":\"bad\"]), false)\ntry verify(\"single matching ID and URL\", track([\"id\":idA, \"external_urls\":[\"spotify\":\"https://open.spotify.com/track/\" + idA]]), nil, true)\ntry verify(\"single conflicting ID and URL\", nil, track([\"id\":idA, \"external_urls\":[\"spotify\":\"https://open.spotify.com/track/\" + idB]]), false)\ntry verify(\"single ID with malformed URL\", track([\"id\":idA, \"external_urls\":[\"spotify\":\"https://example.org/track/\" + idA]]), nil, false)\ntry verify(\"redacted contradictory alternate identity\", valid, track([\"name\":\"\", \"id\":idA, \"external_urls\":[\"spotify\":\"https://open.spotify.com/track/\" + idB]]), false)"
+    }
+  ],
+  "origin": {
+    "kind": "manual-recovery",
+    "slot": "202611300200"
+  }
+}

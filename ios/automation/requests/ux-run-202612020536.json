@@ -1,0 +1,23 @@
+{
+  "kind": "edit",
+  "lane": "ux",
+  "parent": "f891fb4ba30ef7f676340ca7b817c230f0375c32",
+  "message": "Expand previous and next track hit regions to their full control frames",
+  "edits": [
+    {
+      "path": "ios/MP3Shelf/Views/PlayerViews.swift",
+      "before": "                                            .frame(width: 44, height: 56)\n                                    }\n                                    .accessibilityLabel(\"Previous track\")",
+      "after": "                                            .frame(width: 44, height: 56)\n                                            .contentShape(Rectangle())\n                                    }\n                                    .accessibilityLabel(\"Previous track\")"
+    },
+    {
+      "path": "ios/MP3Shelf/Views/PlayerViews.swift",
+      "before": "                                            .frame(width: 44, height: 56)\n                                    }\n                                    .accessibilityLabel(\"Next track\")",
+      "after": "                                            .frame(width: 44, height: 56)\n                                            .contentShape(Rectangle())\n                                    }\n                                    .accessibilityLabel(\"Next track\")"
+    }
+  ],
+  "origin": {
+    "kind": "scheduled",
+    "slot": "202612020536",
+    "runId": "1bb1d4c7-01b8-832f-b0c5-9a46c414c28b"
+  }
+}

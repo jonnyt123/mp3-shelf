@@ -1,0 +1,12 @@
+{
+  "kind": "compose",
+  "lane": "integration",
+  "message": "Compose allocation-free sequential queue wrapping",
+  "sourceLane": "playback",
+  "source": "36eb8539f6cd775d105a2f58341e4b20851e27d0",
+  "origin": {
+    "kind": "scheduled",
+    "slot": "202612042200",
+    "runId": "0ba68e7a-54dc-8326-9246-4d8b5f26fceb"
+  }
+}
