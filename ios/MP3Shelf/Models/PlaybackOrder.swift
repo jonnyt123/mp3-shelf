@@ -59,7 +59,7 @@ struct PlaybackOrder {
             queueIDs.append(id)
             if isShuffled { nextCycleOrder.append(id) }
         }
-        if let currentID, currentID != id && unavailableAnchor != currentID { playHistory.append(currentID) }
+        if isShuffled, let currentID, currentID != id && unavailableAnchor != currentID { playHistory.append(currentID) }
         finishSelection(id)
         if isShuffled { remainingShuffle.removeAll { $0 == id } }
     }
