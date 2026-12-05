@@ -1,0 +1,27 @@
+{
+  "kind": "edit",
+  "lane": "playback",
+  "parent": "0d0be4f73c3c05dec023d4761424f85926bd0ec3",
+  "message": "Avoid full shuffle candidate materialization for bounded previews",
+  "edits": [
+    {
+      "path": "ios/MP3Shelf/Models/PlaybackOrder.swift",
+      "before": "    private func nextCycleCandidates(excluding current: UUID) -> [UUID] {\n        let eligible = playableIDs.filter { $0 != current }\n        let allowed = Set(eligible)\n        var included = Set<UUID>()\n        let ordered = nextCycleOrder.filter { allowed.contains($0) && included.insert($0).inserted }\n        return ordered + eligible.filter { included.insert($0).inserted }\n    }",
+      "after": "    private func nextCycleCandidates(excluding current: UUID, limit: Int = Int.max) -> [UUID] {\n        guard limit > 0 else { return [] }\n        // Both cycle order and queue are maintained by the same mutations.\n        // Stop as soon as the requested preview window is filled.\n        var included = Set<UUID>()\n        var result: [UUID] = []\n        for candidates in [nextCycleOrder, queueIDs] {\n            for id in candidates where id != current && id != unavailableAnchor {\n                if included.insert(id).inserted {\n                    result.append(id)\n                    if result.count == limit { return result }\n                }\n            }\n        }\n        return result\n    }"
+    },
+    {
+      "path": "ios/MP3Shelf/Models/PlaybackOrder.swift",
+      "before": "return Array(nextCycleCandidates(excluding: currentID).prefix(limit))",
+      "after": "return nextCycleCandidates(excluding: currentID, limit: limit)"
+    },
+    {
+      "path": "ios/Tests/PlaybackOrderTests.swift",
+      "before": "        // Repeat All must preview the exact next shuffled cycle, not source order.",
+      "after": "        // Bounded boundary previews must agree with the full cycle and actual advancement.\n        order.reset(queue: Array(libraryQueue.prefix(512)), current: libraryQueue[0], shuffled: true)\n        while order.next(automatic: true, loop: .off) != nil {}\n        let fullBoundary = order.upcomingIDs(limit: Int.max, loop: .all)\n        assert(fullBoundary.count == 511)\n        for limit in [1, 3, 20, 512] {\n            assert(order.upcomingIDs(limit: limit, loop: .all) == Array(fullBoundary.prefix(limit)))\n        }\n        assert(order.next(automatic: true, loop: .all) == fullBoundary.first)\n\n        // Repeat All must preview the exact next shuffled cycle, not source order."
+    }
+  ],
+  "origin": {
+    "kind": "unattributed",
+    "slot": "202612051312"
+  }
+}
