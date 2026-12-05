@@ -1,0 +1,18 @@
+{
+  "kind": "edit",
+  "lane": "ux",
+  "parent": "a25ac42817ec87e51d5a76d58495664d188f9206",
+  "message": "Expand primary playback button hit area to full frame",
+  "edits": [
+    {
+      "path": "ios/MP3Shelf/Views/PlayerViews.swift",
+      "before": "                                            .frame(width: 76, height: 76)\n                                            .background(ShelfTheme.accent, in: Circle())",
+      "after": "                                            .frame(width: 76, height: 76)\n                                            .background(ShelfTheme.accent, in: Circle())\n                                            .contentShape(Rectangle())"
+    }
+  ],
+  "origin": {
+    "kind": "scheduled",
+    "slot": "202612050136",
+    "runId": "287a32c4-16d0-832b-b33f-9656f67e77d4"
+  }
+}
