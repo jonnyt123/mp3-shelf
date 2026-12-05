@@ -301,6 +301,16 @@ struct PlaybackOrderTests {
         assert(order.upcomingIDs(limit: 1, loop: .all) == [songs[0]])
         assert(order.next(automatic: true, loop: .all) == songs[0])
 
+        // Bounded boundary previews must agree with the full cycle and actual advancement.
+        order.reset(queue: Array(libraryQueue.prefix(512)), current: libraryQueue[0], shuffled: true)
+        while order.next(automatic: true, loop: .off) != nil {}
+        let fullBoundary = order.upcomingIDs(limit: Int.max, loop: .all)
+        assert(fullBoundary.count == 511)
+        for limit in [1, 3, 20, 512] {
+            assert(order.upcomingIDs(limit: limit, loop: .all) == Array(fullBoundary.prefix(limit)))
+        }
+        assert(order.next(automatic: true, loop: .all) == fullBoundary.first)
+
         // Repeat All must preview the exact next shuffled cycle, not source order.
         order.reset(queue: songs, current: songs[0], shuffled: true)
         for _ in 1..<songs.count { _ = order.next(automatic: true, loop: .off) }

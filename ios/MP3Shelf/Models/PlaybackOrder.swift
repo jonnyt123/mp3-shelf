@@ -291,12 +291,21 @@ struct PlaybackOrder {
             || ((unavailableAnchor == currentID || loop == .all) && queueIDs.count > 1)
     }
 
-    private func nextCycleCandidates(excluding current: UUID) -> [UUID] {
-        let eligible = playableIDs.filter { $0 != current }
-        let allowed = Set(eligible)
+    private func nextCycleCandidates(excluding current: UUID, limit: Int = Int.max) -> [UUID] {
+        guard limit > 0 else { return [] }
+        // Both cycle order and queue are maintained by the same mutations.
+        // Stop as soon as the requested preview window is filled.
         var included = Set<UUID>()
-        let ordered = nextCycleOrder.filter { allowed.contains($0) && included.insert($0).inserted }
-        return ordered + eligible.filter { included.insert($0).inserted }
+        var result: [UUID] = []
+        for candidates in [nextCycleOrder, queueIDs] {
+            for id in candidates where id != current && id != unavailableAnchor {
+                if included.insert(id).inserted {
+                    result.append(id)
+                    if result.count == limit { return result }
+                }
+            }
+        }
+        return result
     }
 
     func upcomingIDs(limit: Int, loop: PlaybackLoopMode) -> [UUID] {
@@ -305,7 +314,7 @@ struct PlaybackOrder {
         if isShuffled {
             guard queueIDs.count > 1 else { return [] }
             if remainingShuffle.isEmpty && (unavailableAnchor == currentID || loop == .all) {
-                return Array(nextCycleCandidates(excluding: currentID).prefix(limit))
+                return nextCycleCandidates(excluding: currentID, limit: limit)
             }
             return Array(remainingShuffle.prefix(limit))
         }
