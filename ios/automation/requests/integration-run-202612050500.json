@@ -1,0 +1,12 @@
+{
+  "kind": "compose",
+  "lane": "integration",
+  "message": "Prevent sequential playback history accumulation",
+  "sourceLane": "playback",
+  "source": "67fbbabaf81c801f3dc454ee69d9d51b650a285b",
+  "origin": {
+    "kind": "scheduled",
+    "slot": "202612050500",
+    "runId": "b9366371-cb60-8326-84ff-4e22551a2660"
+  }
+}
