@@ -23,20 +23,33 @@ enum PlaylistCSV {
         // Strip only the file-leading byte order mark; preserve embedded metadata.
         let text = raw.hasPrefix("\u{FEFF}") ? String(raw.dropFirst()) : raw
         // Count parsed header fields, not separators inside quoted labels.
-        let commaHeader = parseRows(text, delimiter: ",", headerOnly: true).first ?? []
-        let tabHeader = parseRows(text, delimiter: "\t", headerOnly: true).first ?? []
-        let delimiter: Character = tabHeader.count > commaHeader.count ? "\t" : ","
-        let rows = parseRows(text, delimiter: delimiter).filter { $0.contains(where: { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }) }
-        guard let header = rows.first else { throw PlaylistCSVError.empty }
-
         func canonical(_ str: String) -> String {
             str.lowercased().unicodeScalars.filter { CharacterSet.alphanumerics.contains($0) }.map(String.init).joined()
         }
+        let titleAliases = ["trackname", "track", "title", "song", "songtitle", "name"]
+        // Spreadsheet exports in comma-decimal locales commonly use semicolons.
+        // Prefer a header with a recognized title column, then field count;
+        // keep comma before tab before semicolon on exact ties.
+        let candidates: [Character] = [",", "\t", ";"]
+        var delimiter: Character = ","
+        var bestRecognized = false
+        var bestCount = -1
+        for candidate in candidates {
+            let header = parseRows(text, delimiter: candidate, headerOnly: true).first ?? []
+            let recognized = header.map(canonical).contains { titleAliases.contains($0) }
+            if (recognized && !bestRecognized) || (recognized == bestRecognized && header.count > bestCount) {
+                delimiter = candidate
+                bestRecognized = recognized
+                bestCount = header.count
+            }
+        }
+        let rows = parseRows(text, delimiter: delimiter).filter { $0.contains(where: { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }) }
+        guard let header = rows.first else { throw PlaylistCSVError.empty }
         let fields = header.map(canonical)
         func column(_ aliases: [String]) -> Int? {
             fields.firstIndex(where: { aliases.contains($0) })
         }
-        guard let titleColumn = column(["trackname", "track", "title", "song", "songtitle", "name"]) else {
+        guard let titleColumn = column(titleAliases) else {
             throw PlaylistCSVError.missingTitleColumn
         }
         let artistColumn = column(["artistname", "artistnames", "artist", "artists", "artistss"])
@@ -149,7 +162,10 @@ enum SpotifyPlaylistSync {
         }
         // Older CSV imports can lack an authentic Spotify track link.
         // Include the known duration so remixes and previews remain distinct.
-        let length = wish.durationSeconds.map { String(Int($0.rounded())) } ?? "unknown"
+        let length = wish.durationSeconds.flatMap { seconds -> String? in
+            guard seconds.isFinite, seconds > 0, seconds <= 86_400 else { return nil }
+            return String(Int(seconds.rounded()))
+        } ?? "unknown"
         return "metadata:\(MusicMatching.key(wish.title)):\(MusicMatching.key(wish.artist)):\(length)"
     }
 
@@ -185,7 +201,7 @@ enum MusicMatching {
               key(lhs.artist) == key(rhs.artist), !key(lhs.artist).isEmpty else { return false }
         switch (lhs.durationSeconds, rhs.durationSeconds) {
         case (nil, nil): return true
-        case let (a?, b?): return a.isFinite && b.isFinite && abs(a - b) <= 4
+        case let (a?, b?): return a.isFinite && b.isFinite && a > 0 && b > 0 && a <= 86_400 && b <= 86_400 && abs(a - b) <= 4
         default: return false
         }
     }
@@ -198,6 +214,8 @@ enum MusicMatching {
         let durationCompatible = library.filter { track in
             guard let expected = wish.durationSeconds else { return true }
             return expected.isFinite && track.duration.isFinite &&
+                expected > 0 && expected <= 86_400 &&
+                track.duration > 0 && track.duration <= 86_400 &&
                 abs(track.duration - expected) <= 4
         }
         return matchingTrack(for: wish, in: durationCompatible)

@@ -14,13 +14,13 @@ enum LyricsError: LocalizedError {
 /// LRC timestamps [mm:ss.xx] may occur multiple times on one line.
 enum LyricsParser {
     static func parse(_ content: String) -> [LyricLine] {
-        let regex = try! NSRegularExpression(pattern: #"\[(\d{1,3}):(\d{2})(?:\.(\d{1,3}))?\]"#)
+        let regex = try! NSRegularExpression(pattern: #"\[(\d+):(\d{2})(?:[.:](\d+))?\]"#)
         let offsetRegex = try! NSRegularExpression(pattern: #"^\s*\[offset:\s*([+-]?[0-9]+)\s*\]\s*$"#,
                                                    options: .caseInsensitive)
         var offsets = Set<Int>()
         var items: [(TimeInterval?, String)] = []
-        let input = content.hasPrefix("\u{FEFF}") ? String(content.dropFirst()) : content
-        for original in input.components(separatedBy: .newlines) {
+        for rawLine in content.components(separatedBy: .newlines) {
+            let original = rawLine.hasPrefix("\u{FEFF}") ? String(rawLine.dropFirst()) : rawLine
             let range = NSRange(original.startIndex..<original.endIndex, in: original)
             if let match = offsetRegex.firstMatch(in: original, range: range) {
                 // A global offset must fit within the supported LRC time range.
@@ -32,28 +32,55 @@ enum LyricsParser {
                 }
                 continue
             }
-            let matches = regex.matches(in: original, range: range)
-            let text = regex.stringByReplacingMatches(in: original, range: range, withTemplate: "")
+            // Only leading timestamps are timing tags; bracketed times in lyric text are literal.
+            var matches: [NSTextCheckingResult] = []
+            var cursor = original.startIndex
+            for match in regex.matches(in: original, range: range) {
+                guard let tag = Range(match.range, in: original),
+                      original[cursor..<tag.lowerBound].allSatisfy({ $0.isWhitespace }) else { break }
+                matches.append(match)
+                cursor = tag.upperBound
+            }
+            let text = String(original[cursor...])
                 .trimmingCharacters(in: .whitespacesAndNewlines)
             guard !text.isEmpty else { continue }
             if matches.isEmpty {
-                guard !text.hasPrefix("[") else { continue }
+                // Skip standalone LRC metadata, not plain-text section labels or bracketed lyrics.
+                let metadata = text.range(of: #"^\[[A-Za-z][A-Za-z0-9_-]*:[^\]]*\]$"#, options: .regularExpression)
+                guard metadata == nil else { continue }
                 items.append((nil, text))
                 continue
             }
+            let itemCountBeforeTags = items.count
+            var seenTimestamps = Set<TimeInterval>()
             for match in matches {
                 func value(_ capture: Int) -> String? {
                     guard let range = Range(match.range(at: capture), in: original) else { return nil }
                     return String(original[range])
                 }
-                guard let minutes = Int(value(1) ?? ""), let seconds = Int(value(2) ?? ""), seconds < 60 else { continue }
+                guard let minuteDigits = value(1), minuteDigits.count <= 3,
+                      let minutes = Int(minuteDigits), let seconds = Int(value(2) ?? ""), seconds < 60 else { continue }
                 let digits = value(3) ?? "0"
-                let fraction = (Double(digits) ?? 0) / pow(10, Double(digits.count))
-                items.append((Double(minutes * 60 + seconds) + fraction, text))
+                guard digits.count <= 3, let fractionalValue = Double(digits) else { continue }
+                let fraction = fractionalValue / pow(10, Double(digits.count))
+                let timestamp = Double(minutes * 60 + seconds) + fraction
+                // Duplicate timing tags on one physical line represent the same occurrence.
+                if seenTimestamps.insert(timestamp).inserted {
+                    items.append((timestamp, text))
+                }
+            }
+            // Preserve lyric text even when every leading timing tag is invalid.
+            if items.count == itemCountBeforeTags {
+                items.append((nil, text))
             }
         }
         if items.contains(where: { $0.0 != nil }) {
-            items.sort { ($0.0 ?? .infinity) < ($1.0 ?? .infinity) }
+            // Preserve source order explicitly for equal timestamps and untimed lines.
+            items = items.enumerated().sorted { lhs, rhs in
+                let left = lhs.element.0 ?? .infinity
+                let right = rhs.element.0 ?? .infinity
+                return left == right ? lhs.offset < rhs.offset : left < right
+            }.map { $0.element }
         }
         // Positive LRC offsets advance lyrics; negative offsets delay them.
         // Apply after sorting so lines clamped to zero retain their chronology.

@@ -89,6 +89,15 @@ enum PlaylistCSVTests {
         let tab = "Track Name\tArtist Name\nHello\tA Singer\n"
         let tabRows = try PlaylistCSV.parse(Data(tab.utf8))
         check(tabRows.first?.artist == "A Singer", "TSV support")
+        let semicolon = "Title;Artist;Album;Duration Seconds\n\"First; Live\";\"Band, Inc.\";Album;120.5\nSecond;Band;Album;42\nSecond;Band;Album;42\n"
+        let semicolonRows = try PlaylistCSV.parse(Data(semicolon.utf8))
+        check(semicolonRows.map(\.title) == ["First; Live", "Second", "Second"] &&
+              semicolonRows[0].artist == "Band, Inc." &&
+              semicolonRows.map(\.durationSeconds) == [120.5, 42, 42],
+              "semicolon playlist exports preserve quoted metadata, durations and duplicates")
+        let commaWithSemicolons = try PlaylistCSV.parse(Data("Title,Artist,Notes;extra;detail;more\nSong,Band,ignored\n".utf8))
+        check(commaWithSemicolons.map(\.title) == ["Song"],
+              "recognized title header wins over punctuation inside unrelated headings")
         let quotedTabHeader = "\nTitle\tArtist\t\"Notes, extra, more, details\"\nFirst\tBand\tignored\nFirst\tBand\tignored\n"
         let quotedTabRows = try PlaylistCSV.parse(Data(quotedTabHeader.utf8))
         check(quotedTabRows.map(\.title) == ["First", "First"] && quotedTabRows.allSatisfy { $0.artist == "Band" },
@@ -98,6 +107,20 @@ enum PlaylistCSVTests {
                                      album: owned.album, spotifyURL: nil, durationSeconds: 12)
         check(MusicMatching.reusableOfflineTrack(for: savedWish, in: [owned])?.id == owned.id,
               "already downloaded identical recording can satisfy a second playlist")
+        for invalid in [0.0, -1.0, 86_401.0, Double.nan, Double.infinity] {
+            var invalidWish = savedWish
+            invalidWish.durationSeconds = invalid
+            let invalidTrack = MusicTrack(title: owned.title, artist: owned.artist, album: owned.album,
+                                          fileName: "invalid.mp3", originalFileName: "invalid.mp3", duration: invalid)
+            check(MusicMatching.reusableOfflineTrack(for: invalidWish, in: [invalidTrack]) == nil,
+                  "invalid durations cannot establish offline recording identity")
+        }
+        let shortWish = PlaylistWish(title: owned.title, artist: owned.artist, album: owned.album,
+                                     spotifyURL: nil, durationSeconds: 2)
+        let zeroTrack = MusicTrack(title: owned.title, artist: owned.artist, album: owned.album,
+                                   fileName: "zero.mp3", originalFileName: "zero.mp3", duration: 0)
+        check(MusicMatching.reusableOfflineTrack(for: shortWish, in: [zeroTrack]) == nil,
+              "zero-length local media cannot satisfy a short recording request")
         let wrongDuration = PlaylistWish(title: owned.title, artist: owned.artist,
                                          album: owned.album, spotifyURL: nil,
                                          durationSeconds: 185)
@@ -125,6 +148,12 @@ enum PlaylistCSVTests {
               "different song versions must retain independent download tickets")
         check(MusicMatching.sameRequestedRecording(savedWish, smallDifference),
               "same recording tolerates minor duration metadata differences")
+        for invalid in [0.0, -1.0, 86_401.0, Double.nan, Double.infinity] {
+            var invalidWish = savedWish
+            invalidWish.durationSeconds = invalid
+            check(!MusicMatching.sameRequestedRecording(invalidWish, invalidWish),
+                  "invalid duration evidence cannot coalesce recording requests")
+        }
         let withoutDuration = PlaylistWish(title: owned.title, artist: owned.artist,
                                            album: owned.album, spotifyURL: nil)
         check(!MusicMatching.sameRequestedRecording(savedWish, withoutDuration),
@@ -268,6 +297,14 @@ enum PlaylistCSVTests {
                                      album: "Remastered", spotifyURL: nil, durationSeconds: 222.2)
         check(SpotifyPlaylistSync.merge(previous: [oldNoLink], latest: [newNoLink]).first?.id == oldNoLink.id,
               "CSV-origin entries use artist/title/duration for stable sync identity")
+        for invalidDuration in [Double.nan, Double.infinity, -1, Double.greatestFiniteMagnitude] {
+            var invalidWish = oldNoLink
+            invalidWish.durationSeconds = invalidDuration
+            var unknownWish = oldNoLink
+            unknownWish.durationSeconds = nil
+            check(SpotifyPlaylistSync.identity(invalidWish) == SpotifyPlaylistSync.identity(unknownWish),
+                  "invalid persisted duration cannot crash playlist refresh")
+        }
         let alternateCut = PlaylistWish(title: "Unlinked Track", artist: "Band",
                                          album: "", spotifyURL: nil, durationSeconds: 20)
         check(SpotifyPlaylistSync.merge(previous: [oldNoLink], latest: [alternateCut]).first?.id != oldNoLink.id,
