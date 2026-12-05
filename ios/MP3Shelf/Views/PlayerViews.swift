@@ -437,6 +437,7 @@ struct NowPlayingView: View {
                                             .foregroundStyle(ShelfTheme.background)
                                             .frame(width: 76, height: 76)
                                             .background(ShelfTheme.accent, in: Circle())
+                                            .contentShape(Rectangle())
                                             .shadow(color: ShelfTheme.accent.opacity(0.24),
                                                     radius: 20, y: 8)
                                     }
