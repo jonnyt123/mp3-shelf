@@ -9,7 +9,7 @@
 3. Select the **MP3Shelf** scheme and an iPhone Simulator, then build/run.
 4. For a real iPhone, configure Apple signing in Xcode. Use a clean Git checkout when running the signed acceptance helper. See **[ios/README.md](ios/README.md)** and **[ios/Install on iPhone.command](ios/Install%20on%20iPhone.command)**.
 
-The app targets **iOS 17 or later** (as configured in the Xcode project). The existing macOS GitHub workflow selects **Xcode 16.4**. Native package dependencies are managed by Xcode/Swift Package Manager.
+The app targets **iOS 17 or later** (as configured in the Xcode project). The hosted verification completed with **Xcode 16.4**, and local verification also ran on Xcode 26.2. Native package dependencies are managed by Xcode/Swift Package Manager.
 
 ## What is included
 
@@ -30,9 +30,7 @@ ios/
   Packages/                   Local Swift packages
   scripts/                    Native QA and device utilities
   README.md                   Full native setup and verification
-.github/workflows/
-  ios-build.yml               Native Xcode verification
-  mp3-shelf-delivery.yml      Native draft delivery
+  ci/                         Reference copies of the hosted workflows
 media-worker/                 Optional companion for approved media
 ```
 
@@ -55,4 +53,4 @@ The app supports an optional media worker for approved inventory and authorized 
 
 [Issue #6](https://github.com/jonnyt123/mp3-shelf/issues/6) tracks physical-iPhone acceptance. Simulator and unsigned builds verify compilation and simulator behavior.
 
-The five scheduled development lanes submit to the existing integration inbox. Their current controller requires `main` to contain zero GitHub Actions workflows. Keep the candidate on its own branch until the promotion layout preserves that policy or the schedules adopt a verified replacement policy.
+The five scheduled development lanes continue to submit to `agent/mp3-native-integration-delivery`. GitHub Actions workflow definitions are preserved under [ios/ci](ios/ci/README.md) so the candidate can become the default branch while meeting the delivery controller’s workflow policy.
