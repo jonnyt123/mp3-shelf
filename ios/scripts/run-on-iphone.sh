@@ -27,7 +27,7 @@ if [[ "$1" == --diagnose ]]; then MODE=diagnose; shift; fi
 if [[ "$#" -gt 1 || ( "$MODE" == install && "${1:-}" == -* ) ]]; then usage >&2; exit 2; fi
 DEVICE_ID="${1:-}"
 TEAM_ID="$(printenv MP3SHELF_TEAM_ID 2>/dev/null || true)"
-ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
+ROOT="$(cd "$(dirname "$0")/../.." && pwd -P)"
 OUTPUT="$ROOT/ios/build/iphone-device"
 RUN_ID="$(date -u '+%Y%m%dT%H%M%SZ')-$$"
 RUN_DIR="$OUTPUT/runs/$RUN_ID"
@@ -35,12 +35,7 @@ DERIVED="$RUN_DIR/DerivedData"
 APP="$DERIVED/Build/Products/Debug-iphoneos/MP3Shelf.app"
 BUNDLE_OVERRIDE="$(printenv MP3SHELF_BUNDLE_ID 2>/dev/null || true)"
 BUNDLE_ID="${BUNDLE_OVERRIDE:-com.jonnyt.mp3shelf}"
-SOURCE_SHA="$(git -C "$ROOT" rev-parse HEAD)"
-if [[ ! "$SOURCE_SHA" =~ ^[0-9a-f]{40}$ ||
-      -n "$(git -C "$ROOT" status --porcelain --untracked-files=all)" ]]; then
-  echo "ERROR: Signed iPhone acceptance requires an exact clean Git commit." >&2
-  exit 2
-fi
+SOURCE_SHA=unknown
 mkdir -p "$RUN_DIR"
 STEP=Preflight
 ACTIVE_LOG=""
@@ -120,6 +115,16 @@ for executable in xcodebuild xcrun codesign git; do
     echo "ERROR: Missing executable: $executable" | tee "$ACTIVE_LOG" >&2; exit 2
   fi
 done
+if ! git_root="$(git -C "$ROOT" rev-parse --show-toplevel 2>/dev/null)" ||
+   [[ "$git_root" != "$ROOT" ]] ||
+   ! source_sha="$(git -C "$ROOT" rev-parse --verify HEAD 2>/dev/null)" ||
+   [[ ! "$source_sha" =~ ^[0-9a-f]{40}$ ]] ||
+   ! source_status="$(git -C "$ROOT" status --porcelain --untracked-files=all 2>/dev/null)" ||
+   [[ -n "$source_status" ]]; then
+  echo "ERROR: Signed iPhone acceptance requires an exact clean Git commit." | tee "$ACTIVE_LOG" >&2
+  exit 2
+fi
+SOURCE_SHA="$source_sha"
 DESTINATION="generic/platform=iOS"
 if [[ -n "$DEVICE_ID" ]]; then
   STEP="Device connection"

@@ -7,7 +7,7 @@
 1. On a Mac, download this branch's ZIP or clone the repository.
 2. Open **[ios/MP3Shelf.xcodeproj](ios/MP3Shelf.xcodeproj)** in Xcode.
 3. Select the **MP3Shelf** scheme and an iPhone Simulator, then build/run.
-4. For a real iPhone, configure Apple signing in Xcode. See **[ios/README.md](ios/README.md)** and **[ios/Install on iPhone.command](ios/Install%20on%20iPhone.command)**.
+4. For a real iPhone, configure Apple signing in Xcode. Use a clean Git checkout when running the signed acceptance helper. See **[ios/README.md](ios/README.md)** and **[ios/Install on iPhone.command](ios/Install%20on%20iPhone.command)**.
 
 The app targets **iOS 17 or later** (as configured in the Xcode project). The existing macOS GitHub workflow selects **Xcode 16.4**. Native package dependencies are managed by Xcode/Swift Package Manager.
 
@@ -54,3 +54,5 @@ Other focused native checks and fixture-proof commands are documented in [ios/RE
 The app supports an optional media worker for approved inventory and authorized downloads. See [media-worker/README.md](media-worker/README.md) for its independent setup and verification. Node is used by native delivery tooling.
 
 [Issue #6](https://github.com/jonnyt123/mp3-shelf/issues/6) tracks physical-iPhone acceptance. Simulator and unsigned builds verify compilation and simulator behavior.
+
+The five scheduled development lanes submit to the existing integration inbox. Their current controller requires `main` to contain zero GitHub Actions workflows. Keep the candidate on its own branch until the promotion layout preserves that policy or the schedules adopt a verified replacement policy.

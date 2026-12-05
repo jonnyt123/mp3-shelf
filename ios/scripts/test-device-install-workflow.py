@@ -12,11 +12,16 @@ class DeviceInstallWorkflowTests(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory(prefix="mp3-device-workflow-")
         self.addCleanup(self.temp.cleanup)
-        self.base = Path(self.temp.name)
+        self.base = Path(self.temp.name).resolve()
         self.root = self.base / "candidate with spaces"
         self.script = self.root / "ios/scripts/run-on-iphone.sh"
         self.script.parent.mkdir(parents=True)
         shutil.copy2(Path(__file__).with_name("run-on-iphone.sh"), self.script)
+        (self.root / ".gitignore").write_text("ios/build/\n")
+        for args in (("init", "-q"), ("add", "."),
+                     ("-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid",
+                      "commit", "-qm", "Add installer fixture")):
+            subprocess.run(["git", *args], cwd=self.root, check=True, capture_output=True)
         self.tools = self.base / "tools"
         self.tools.mkdir()
         self.env = dict(os.environ, PATH=str(self.tools) + os.pathsep + os.environ["PATH"],
@@ -36,6 +41,7 @@ while [[ $# -gt 0 ]]; do
 done
 mkdir -p "$derived/Build/Products/Debug-iphoneos/MP3Shelf.app"
 touch "$derived/Build/Products/Debug-iphoneos/MP3Shelf.app/embedded.mobileprovision"
+printf fixture > "$derived/Build/Products/Debug-iphoneos/MP3Shelf.app/MP3Shelf"
 ''')
         self.tool("codesign", '''#!/bin/bash
 if [[ "$1" == --verify && "${FAIL_STEP:-}" == signature ]]; then
@@ -64,6 +70,13 @@ fi
 
     def report(self):
         return (self.root / "ios/build/iphone-device/QA_RECORD.md").read_text()
+
+    def test_dirty_checkout_records_failed_preflight(self):
+        (self.root / "untracked").touch()
+        result = self.run_script("device-1")
+        self.assertEqual(result.returncode, 2)
+        self.assertIn("exact clean Git commit", self.report())
+        self.assertFalse(Path(self.env["CALL_LOG"]).exists())
 
     def test_build_failure_replaces_stale_pass_and_retains_signing_reason(self):
         path = self.root / "ios/build/iphone-device/QA_RECORD.md"

@@ -31,7 +31,7 @@ class MediaWorkerTests(unittest.TestCase):
                     subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "sine=frequency=440:duration=3",
                                     "-c:a", encoder, str(source)], check=True)
                     destination = root / ("original." + extension)
-                    self.assertEqual(process(source, destination, recording), destination)
+                    self.assertEqual(process(source, destination, recording), destination.resolve())
                     self.assertEqual(probe(destination)[0], expected_codec)
                     tags = reader(destination)
                     title = tags[title_key]
