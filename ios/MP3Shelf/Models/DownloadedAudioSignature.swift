@@ -39,7 +39,7 @@ enum DownloadedAudioSignature {
     }
 
     private static func id3PayloadOffset(_ bytes: [UInt8], fileSize: Int64) -> Int64? {
-        guard bytes.count >= 10, (2...4).contains(bytes[3]), bytes[4] != 0xFF,
+        guard fileSize >= 16, bytes.count >= 10, (2...4).contains(bytes[3]), bytes[4] != 0xFF,
               bytes[6...9].allSatisfy({ $0 < 0x80 }) else { return nil }
         let tagSize = bytes[6...9].reduce(Int64(0)) { ($0 << 7) | Int64($1) }
         let footer = bytes[3] == 4 && (bytes[5] & 0x10) != 0 ? Int64(10) : 0

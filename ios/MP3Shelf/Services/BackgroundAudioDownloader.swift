@@ -543,6 +543,14 @@ final class BackgroundAudioDownloader: NSObject, ObservableObject, URLSessionDow
         processing.contains(id)
     }
 
+    /// Reports decoded source frames, not a percentage of the entire save.
+    /// The encoder flush, metadata write and library transaction follow decoding.
+    func decodedFrameFraction(_ id: UUID) -> Double? {
+        guard let conversion = conversions[id], conversion.totalUnitCount > 0 else { return nil }
+        let fraction = conversion.fractionCompleted
+        return fraction.isFinite ? min(1, max(0, fraction)) : nil
+    }
+
     func hasStagedAudio(_ id: UUID) -> Bool {
         tickets[id]?.status == .queued && fm.fileExists(atPath: Self.stagingURL(id).path)
     }

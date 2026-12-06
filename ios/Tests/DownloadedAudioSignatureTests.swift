@@ -82,6 +82,8 @@ enum DownloadedAudioSignatureTests {
         check(truncated == nil, "ID3 cannot hide truncated MPEG frame")
         check(DownloadedAudioSignature.identify(prefix: Array(largeTag.prefix(64)), fileSize: 2000) == nil,
               "metadata-only prefix cannot prove codec identity")
+        check(DownloadedAudioSignature.identify(prefix: Array(largeTag.prefix(64)), fileSize: Int64.min) == nil,
+              "invalid negative size does not overflow ID3 arithmetic")
 
         let audio = folder.appendingPathComponent("untagged.mp3")
         try Data(mp3).write(to: audio)

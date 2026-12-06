@@ -334,8 +334,20 @@ private struct DownloadTicketRow: View {
                         .font(.caption).foregroundStyle(ShelfTheme.subdued)
                 }
                 if transfers.isFinalizing(ticket.id) {
-                    ProgressView().tint(ShelfTheme.mint)
-                        .accessibilityLabel("Finalizing audio for \(ticket.requested.title)")
+                    TimelineView(.periodic(from: .now, by: 0.5)) { _ in
+                        if let fraction = transfers.decodedFrameFraction(ticket.id), fraction < 1 {
+                            ProgressView(value: fraction) {
+                                Text("Encoding audio")
+                            } currentValueLabel: {
+                                Text(fraction, format: .percent.precision(.fractionLength(0)))
+                            }
+                            .tint(ShelfTheme.mint)
+                            .accessibilityLabel("Decoded audio frames for \(ticket.requested.title)")
+                        } else {
+                            ProgressView().tint(ShelfTheme.mint)
+                                .accessibilityLabel("Finalizing audio for \(ticket.requested.title)")
+                        }
+                    }
                 } else if transfers.hasStagedAudio(ticket.id) {
                     Text("Audio is downloaded and waiting to be checked and saved.")
                         .font(.caption).foregroundStyle(ShelfTheme.subdued)
