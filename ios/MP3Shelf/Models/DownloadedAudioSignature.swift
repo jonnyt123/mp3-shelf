@@ -178,3 +178,21 @@ enum MP3EmbeddedMetadata {
         }
     }
 }
+
+enum NativeDownloadOutput: String, CaseIterable, Sendable {
+    case mp3, preserveM4A, m4a
+
+    enum Action: Equatable { case keepOriginal, encodeMP3, encodeM4A }
+
+    static func preference(_ raw: String?, legacyPreserveM4A: Bool) -> Self {
+        raw.flatMap(Self.init(rawValue:)) ?? (legacyPreserveM4A ? .preserveM4A : .mp3)
+    }
+
+    func action(isMP3: Bool, isAACInM4A: Bool) -> Action {
+        switch self {
+        case .mp3: return isMP3 ? .keepOriginal : .encodeMP3
+        case .preserveM4A: return isMP3 || isAACInM4A ? .keepOriginal : .encodeMP3
+        case .m4a: return isAACInM4A ? .keepOriginal : .encodeM4A
+        }
+    }
+}

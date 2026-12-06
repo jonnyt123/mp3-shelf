@@ -66,6 +66,12 @@ struct DownloadManagerView: View {
     @State private var selectedFilter: TransferFilter = .all
     @AppStorage("mp3shelf.downloadMP3Bitrate") private var mp3Bitrate = 192
     @AppStorage("mp3shelf.preserveDownloadedM4A") private var preserveM4A = false
+    @AppStorage("mp3shelf.downloadOutput") private var outputPreference = ""
+
+    private var selectedOutput: Binding<NativeDownloadOutput> {
+        Binding(get: { NativeDownloadOutput.preference(outputPreference, legacyPreserveM4A: preserveM4A) },
+                set: { outputPreference = $0.rawValue })
+    }
 
     private var allTickets: [BackgroundAudioTicket] {
         transfers.ticketsForPlaylist()
@@ -116,13 +122,19 @@ struct DownloadManagerView: View {
             .listRowBackground(ShelfTheme.surface)
 
             Section("AUDIO OUTPUT") {
-                Picker("MP3 conversion bitrate", selection: $mp3Bitrate) {
-                    ForEach([128, 192, 256, 320], id: \.self) { rate in
-                        Text("\(rate) kbps").tag(rate)
+                Picker("Output format", selection: selectedOutput) {
+                    Text("MP3").tag(NativeDownloadOutput.mp3)
+                    Text("MP3 or original M4A").tag(NativeDownloadOutput.preserveM4A)
+                    Text("AAC / M4A").tag(NativeDownloadOutput.m4a)
+                }
+                if selectedOutput.wrappedValue != .m4a {
+                    Picker("MP3 conversion bitrate", selection: $mp3Bitrate) {
+                        ForEach([128, 192, 256, 320], id: \.self) { rate in
+                            Text("\(rate) kbps").tag(rate)
+                        }
                     }
                 }
-                Toggle("Keep original AAC / M4A", isOn: $preserveM4A)
-                Text("Applies when queued audio is processed. Existing MP3 files and verified private-worker originals are not re-encoded. A higher bitrate cannot restore quality lost in the source.")
+                Text("Applies when queued audio is processed. Matching formats are kept without re-encoding. M4A uses Apple's native AAC encoder; verified private-worker originals and existing library files are unchanged.")
                     .font(.caption).foregroundStyle(ShelfTheme.subdued)
             }
             .listRowBackground(ShelfTheme.surface)

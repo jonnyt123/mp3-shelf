@@ -1,4 +1,5 @@
 import AVFoundation
+import CoreMedia
 import ShelfEncoder
 import Foundation
 import Combine
@@ -1415,14 +1416,18 @@ final class MusicLibrary: ObservableObject {
         try validateEmbeddedIdentity(fileURL: fileURL, matching: wish)
         let temporary = manager.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".mp3")
         let tagged = manager.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".mp3")
+        let m4a = manager.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".m4a")
         defer {
             try? manager.removeItem(at: temporary)
             try? manager.removeItem(at: tagged)
+            try? manager.removeItem(at: m4a)
         }
         var importURL = fileURL
         let savedBitrate = UserDefaults.standard.integer(forKey: "mp3shelf.downloadMP3Bitrate")
         let bitrate = [128, 192, 256, 320].contains(savedBitrate) ? savedBitrate : 192
-        let preserveM4A = UserDefaults.standard.bool(forKey: "mp3shelf.preserveDownloadedM4A")
+        let preference = NativeDownloadOutput.preference(
+            UserDefaults.standard.string(forKey: "mp3shelf.downloadOutput"),
+            legacyPreserveM4A: UserDefaults.standard.bool(forKey: "mp3shelf.preserveDownloadedM4A"))
         if preserveOriginalWorkerAudio {
             let ext = fileURL.pathExtension.lowercased()
             let valid: Bool
@@ -1432,35 +1437,50 @@ final class MusicLibrary: ObservableObject {
             default: valid = false
             }
             guard valid else { throw MusicLibraryError.unsupportedFormat }
-        } else if preserveM4A, fileURL.pathExtension.lowercased() == "m4a",
-                  try DownloadedAudioFormat.isAAC(fileURL) {
-            // A verified AAC/M4A source can be saved without a lossy re-encode.
-        } else if try !DownloadedAudioFormat.isMP3(fileURL) {
-            // Read metadata only after verifying the source recording identity.
-            // Preserve bounded source artwork rather than fetching unrelated images.
-            let metadata = AVURLAsset(url: fileURL).commonMetadata
-            let sourceAlbum = AVMetadataItem.metadataItems(from: metadata,
-                withKey: AVMetadataKey.commonKeyAlbumName, keySpace: .common).first?.stringValue ?? ""
-            let artwork = AVMetadataItem.metadataItems(from: metadata,
-                withKey: AVMetadataKey.commonKeyArtwork, keySpace: .common).first?.dataValue
-            let validArtwork = artwork.flatMap { data -> Data? in
-                guard data.count <= 5 * 1024 * 1024, UIImage(data: data) != nil else { return nil }
-                return data
+        } else {
+            let isMP3 = try DownloadedAudioFormat.isMP3(fileURL)
+            let isAACInM4A = try (fileURL.pathExtension.lowercased() == "m4a" &&
+                                 DownloadedAudioFormat.isAAC(fileURL))
+            let action = preference.action(isMP3: isMP3, isAACInM4A: isAACInM4A)
+            if action != .keepOriginal {
+                // Only use metadata from a source whose recording identity was checked.
+                let metadata = AVURLAsset(url: fileURL).commonMetadata
+                let sourceAlbum = AVMetadataItem.metadataItems(from: metadata,
+                    withKey: AVMetadataKey.commonKeyAlbumName, keySpace: .common).first?.stringValue ?? ""
+                let album = wish.album.isEmpty ? sourceAlbum : wish.album
+                let artwork = AVMetadataItem.metadataItems(from: metadata,
+                    withKey: AVMetadataKey.commonKeyArtwork, keySpace: .common).first?.dataValue
+                let validArtwork = artwork.flatMap { data -> Data? in
+                    guard data.count <= 5 * 1024 * 1024, UIImage(data: data) != nil else { return nil }
+                    return data
+                }
+                switch action {
+                case .keepOriginal: break
+                case .encodeMP3:
+                    let tag = MP3EmbeddedMetadata.tag(title: wish.title, artist: wish.artist,
+                        album: album, artwork: validArtwork)
+                    try await withTaskCancellationHandler(operation: {
+                        try await Task.detached(priority: .utility) {
+                            try ShelfPCMConversion.encode(fileURL, to: temporary, expectedDuration: wish.durationSeconds,
+                                                          progress: conversionProgress, bitrate: bitrate)
+                            try MP3EmbeddedMetadata.write(tag: tag, audio: temporary, to: tagged,
+                                                           progress: conversionProgress)
+                        }.value
+                    }, onCancel: { conversionProgress.cancel() })
+                    guard try DownloadedAudioFormat.isMP3(tagged) else {
+                        throw MusicLibraryError.downloadedFormatIsNotMP3
+                    }
+                    importURL = tagged
+                case .encodeM4A:
+                    try await ShelfM4AConversion.encode(fileURL, to: m4a, expectedDuration: wish.durationSeconds,
+                        title: wish.title, artist: wish.artist, album: album, artwork: validArtwork,
+                        progress: conversionProgress)
+                    guard try DownloadedAudioFormat.isAAC(m4a) else {
+                        throw MusicLibraryError.unsupportedFormat
+                    }
+                    importURL = m4a
+                }
             }
-            let tag = MP3EmbeddedMetadata.tag(title: wish.title, artist: wish.artist,
-                album: wish.album.isEmpty ? sourceAlbum : wish.album, artwork: validArtwork)
-            try await withTaskCancellationHandler(operation: {
-                try await Task.detached(priority: .utility) {
-                    try ShelfPCMConversion.encode(fileURL, to: temporary, expectedDuration: wish.durationSeconds,
-                                                  progress: conversionProgress, bitrate: bitrate)
-                    try MP3EmbeddedMetadata.write(tag: tag, audio: temporary, to: tagged,
-                                                   progress: conversionProgress)
-                }.value
-            }, onCancel: { conversionProgress.cancel() })
-            guard try DownloadedAudioFormat.isMP3(tagged) else {
-                throw MusicLibraryError.downloadedFormatIsNotMP3
-            }
-            importURL = tagged
         }
         try Task.checkCancellation()
         guard !conversionProgress.isCancelled else { throw CancellationError() }
@@ -2266,6 +2286,81 @@ enum MusicLibraryError: LocalizedError {
     }
 }
 
+
+/// Native AAC/M4A export. The caller owns a unique temporary destination
+/// and removes it after either successful import or failure.
+private enum ShelfM4AConversion {
+    static func encode(_ source: URL, to destination: URL, expectedDuration: TimeInterval?,
+                       title: String, artist: String, album: String, artwork: Data?,
+                       progress: Progress) async throws {
+        try Task.checkCancellation()
+        guard !progress.isCancelled else { throw CancellationError() }
+        guard !FileManager.default.fileExists(atPath: destination.path) else {
+            throw CocoaError(.fileWriteFileExists)
+        }
+        let asset = AVURLAsset(url: source)
+        let duration = CMTimeGetSeconds(try await asset.load(.duration))
+        guard duration.isFinite, duration > 0 else { throw MusicLibraryError.downloadFailed }
+        guard duration <= 3600 else { throw MusicLibraryError.conversionTooLong }
+        if let expectedDuration,
+           !RecordingDurationPolicy.agrees(measured: duration, expected: expectedDuration) {
+            throw MusicLibraryError.recordingDurationMismatch
+        }
+        guard let exporter = AVAssetExportSession(asset: asset, presetName: AVAssetExportPresetAppleM4A),
+              exporter.supportedFileTypes.contains(.m4a) else {
+            throw MusicLibraryError.conversionUnsupportedFormat
+        }
+        exporter.outputURL = destination
+        exporter.outputFileType = .m4a
+        var metadata: [AVMetadataItem] = []
+        func appendText(_ identifier: AVMetadataIdentifier, _ value: String) {
+            let clean = String(value.prefix(4096)).replacingOccurrences(of: "\0", with: "")
+            guard !clean.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+                  clean.utf8.count <= 32768 else { return }
+            let item = AVMutableMetadataItem()
+            item.identifier = identifier
+            item.value = clean as NSString
+            item.dataType = kCMMetadataBaseDataType_UTF8 as String
+            metadata.append(item)
+        }
+        appendText(.iTunesMetadataSongName, title)
+        appendText(.iTunesMetadataArtist, artist)
+        appendText(.iTunesMetadataAlbum, album)
+        if let artwork, artwork.count <= 5 * 1024 * 1024 {
+            let type: String?
+            if artwork.starts(with: [0xFF, 0xD8, 0xFF]) { type = kCMMetadataBaseDataType_JPEG as String }
+            else if artwork.starts(with: [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A]) {
+                type = kCMMetadataBaseDataType_PNG as String
+            } else { type = nil }
+            if let type {
+                let item = AVMutableMetadataItem()
+                item.identifier = .iTunesMetadataCoverArt
+                item.value = artwork as NSData
+                item.dataType = type
+                metadata.append(item)
+            }
+        }
+        exporter.metadata = metadata
+        // Do not report export-session progress as decoded PCM frames.
+        progress.totalUnitCount = 0
+        progress.completedUnitCount = 0
+        progress.cancellationHandler = { [weak exporter] in exporter?.cancelExport() }
+        defer { progress.cancellationHandler = nil }
+        try await withTaskCancellationHandler(operation: {
+            guard !progress.isCancelled else { throw CancellationError() }
+            await exporter.export()
+            try Task.checkCancellation()
+            if progress.isCancelled || exporter.status == .cancelled { throw CancellationError() }
+            guard exporter.status == .completed else {
+                throw exporter.error ?? MusicLibraryError.downloadFailed
+            }
+            let saved = try AVAudioPlayer(contentsOf: destination)
+            guard RecordingDurationPolicy.agrees(measured: saved.duration, expected: duration) else {
+                throw MusicLibraryError.recordingDurationMismatch
+            }
+        }, onCancel: { progress.cancel() })
+    }
+}
 
 /// C callbacks run synchronously on a utility task; context lives until encode returns.
 private final class ShelfPCMConversion {

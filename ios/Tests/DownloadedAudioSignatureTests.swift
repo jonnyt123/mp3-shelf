@@ -8,6 +8,27 @@ enum DownloadedAudioSignatureTests {
     }
 
     static func main() throws {
+        let preferences: [(String?, Bool, NativeDownloadOutput)] = [
+            (nil, false, .mp3), (nil, true, .preserveM4A), ("", true, .preserveM4A),
+            ("unknown", false, .mp3), ("m4a", false, .m4a), ("mp3", true, .mp3),
+            ("preserveM4A", false, .preserveM4A)
+        ]
+        for (raw, old, expected) in preferences {
+            check(NativeDownloadOutput.preference(raw, legacyPreserveM4A: old) == expected,
+                  "output preference respects legacy default and explicit selection")
+        }
+        let inputCodecs = [(true, false), (false, true), (false, false)]
+        let expectedActions: [[NativeDownloadOutput.Action]] = [
+            [.keepOriginal, .encodeMP3, .encodeMP3],
+            [.keepOriginal, .keepOriginal, .encodeMP3],
+            [.encodeM4A, .keepOriginal, .encodeM4A]
+        ]
+        for (i, preference) in NativeDownloadOutput.allCases.enumerated() {
+            for (j, input) in inputCodecs.enumerated() {
+                check(preference.action(isMP3: input.0, isAACInM4A: input.1) == expectedActions[i][j],
+                      "output policy preserves matching codec and transcodes only when requested")
+            }
+        }
         let mp4: [UInt8] = [0, 0, 0, 24] + Array("ftypM4A ".utf8) + Array(repeating: 0, count: 16)
         check(DownloadedAudioSignature.identify(prefix: mp4, fileSize: 40) == .m4a, "MP4/AAC download is not mislabeled MP3")
         let mp3: [UInt8] = [0xFF, 0xFB, 0x90, 0x64] + Array(repeating: 0, count: 20)

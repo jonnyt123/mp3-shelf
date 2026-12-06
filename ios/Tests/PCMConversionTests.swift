@@ -16,6 +16,17 @@ guard let start = source.range(of: "private final class ShelfPCMConversion {") e
     fatalError("Production converter boundary changed; update the fixture explicitly")
 }
 let converter = String(source[start.lowerBound...])
+guard let m4aStart = source.range(of: "private enum ShelfM4AConversion {"),
+      let m4aEnd = source.range(of: "/// C callbacks run synchronously", range: m4aStart.upperBound..<source.endIndex) else {
+    fatalError("Native M4A converter boundary changed")
+}
+let m4aConverter = String(source[m4aStart.lowerBound..<m4aEnd.lowerBound])
+let models = try String(contentsOf: root.appendingPathComponent("ios/MP3Shelf/Models/MusicModels.swift"), encoding: .utf8)
+guard let durationStart = models.range(of: "enum RecordingDurationPolicy {"),
+      let durationEnd = models.range(of: "struct PlaylistWish:", range: durationStart.upperBound..<models.endIndex) else {
+    fatalError("Production duration policy not found")
+}
+let durationPolicy = String(models[durationStart.lowerBound..<durationEnd.lowerBound])
 let proof = try String(contentsOf: root.appendingPathComponent("ios/MP3Shelf/Services/DownloadPathProof.swift"), encoding: .utf8)
 guard let decodeStart = proof.range(of: "let decoded = try await Task.detached(priority: .utility) {"),
       let decodeEnd = proof.range(of: "\n            }.value", range: decodeStart.upperBound..<proof.endIndex) else {
@@ -33,15 +44,18 @@ let storageProbe = "enum StorageProbe {\n" + String(proof[probeStart.lowerBound.
 let fixture = #"""
 import Foundation
 import AVFoundation
+import CoreMedia
 import ShelfEncoder
 // Only error identities are required by the extracted production converter.
 enum MusicLibraryError: Error {
     case downloadFailed, conversionUnsupportedFormat, conversionTooLong, recordingDurationMismatch
 }
 __CONVERTER__
+__M4A_CONVERTER__
+__DURATION_POLICY__
 __STORAGE_PROBE__
 @main enum PCMConversionTests {
-    static func main() throws {
+    static func main() async throws {
         func check(_ value: Bool, _ name: String) {
             precondition(value, "FAIL: " + name)
             print("PASS: " + name)
@@ -100,6 +114,33 @@ __STORAGE_PROBE__
         }
         try verifyProofDecode(converted)
         print("PASS: complete AAC recording converts through final partial block and EOF")
+
+        let nativeM4A = folder.appendingPathComponent("native.m4a")
+        let cover = Data(base64Encoded: "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVQIHWP4z8DwHwAFgAI/ScLbtAAAAABJRU5ErkJggg==")!
+        try await ShelfM4AConversion.encode(converted, to: nativeM4A, expectedDuration: 2,
+            title: "Été 夜", artist: "Artist", album: "Album", artwork: cover,
+            progress: Progress())
+        let aac = try AVAudioFile(forReading: nativeM4A)
+        check(aac.fileFormat.streamDescription.pointee.mFormatID == kAudioFormatMPEG4AAC,
+              "native output is actual AAC")
+        let m4aMetadata = try await AVURLAsset(url: nativeM4A).load(.commonMetadata)
+        for (key, expected) in [(AVMetadataKey.commonKeyTitle, "Été 夜"),
+                                (.commonKeyArtist, "Artist"), (.commonKeyAlbumName, "Album")] {
+            check(AVMetadataItem.metadataItems(from: m4aMetadata, withKey: key, keySpace: .common)
+                .first?.stringValue == expected, "native M4A contains requested embedded metadata")
+        }
+        check(AVMetadataItem.metadataItems(from: m4aMetadata, withKey: AVMetadataKey.commonKeyArtwork,
+              keySpace: .common).first?.dataValue != nil, "native M4A contains source artwork")
+        try verifyProofDecode(nativeM4A)
+        let cancelledM4A = folder.appendingPathComponent("cancelled.m4a")
+        let m4aCancellation = Progress(totalUnitCount: 1)
+        m4aCancellation.cancel()
+        do {
+            try await ShelfM4AConversion.encode(converted, to: cancelledM4A, expectedDuration: 2,
+                title: "Title", artist: "Artist", album: "", artwork: nil, progress: m4aCancellation)
+            preconditionFailure("Cancelled M4A conversion succeeded")
+        } catch is CancellationError {}
+        check(!fm.fileExists(atPath: cancelledM4A.path), "pre-cancelled M4A export creates no output")
         let storageInput = folder.appendingPathComponent("distinct-storage-probe.wav")
         try StorageProbe.writeStorageFailureProbe(to: storageInput)
         let storageAudio = try AVAudioFile(forReading: storageInput)
@@ -166,6 +207,8 @@ try FileManager.default.createDirectory(at: temporary, withIntermediateDirectori
 defer { try? FileManager.default.removeItem(at: temporary) }
 let file = temporary.appendingPathComponent("Tests.swift")
 try fixture.replacingOccurrences(of: "__CONVERTER__", with: converter)
+    .replacingOccurrences(of: "__M4A_CONVERTER__", with: m4aConverter)
+    .replacingOccurrences(of: "__DURATION_POLICY__", with: durationPolicy)
     .replacingOccurrences(of: "__PROOF_DECODE__", with: proofDecode)
     .replacingOccurrences(of: "__STORAGE_PROBE__", with: storageProbe)
     .write(to: file, atomically: true, encoding: .utf8)
