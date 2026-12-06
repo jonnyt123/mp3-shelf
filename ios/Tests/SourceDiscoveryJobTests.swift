@@ -445,12 +445,32 @@ enum SourceDiscoveryJobTests {
         verifyDiscovery(SpotifyPlaylistLinks.playlistID(
             from: "https://open.spotify.com/playlist/\(validPlaylist)?si=share") == validPlaylist,
             "Spotify share link identifies the selected playlist")
+        for input in [
+            " spotify:playlist:\(validPlaylist)\n",
+            "SPOTIFY:playlist:\(validPlaylist)",
+            "https://open.spotify.com:443/playlist/\(validPlaylist)/"
+        ] {
+            verifyDiscovery(SpotifyPlaylistLinks.playlistID(from: input) == validPlaylist,
+                            "native URI and canonical HTTPS link identify the same playlist")
+        }
+        verifyDiscovery(SpotifyPlaylistLinks.canonicalURL(forID: validPlaylist) ==
+                        "https://open.spotify.com/playlist/\(validPlaylist)" &&
+                        SpotifyPlaylistLinks.canonicalURL(forID: "../playlist") == nil,
+                        "canonical playlist links are built exclusively from validated identifiers")
         for invalid in [
             "http://open.spotify.com/playlist/\(validPlaylist)",
             "https://open.spotify.com.evil.invalid/playlist/\(validPlaylist)",
             "https://open.spotify.com/track/\(validPlaylist)",
             "https://open.spotify.com/playlist/not-a-valid-spotify-id",
-            "https://user:secret@open.spotify.com/playlist/\(validPlaylist)"
+            "https://user:secret@open.spotify.com/playlist/\(validPlaylist)",
+            "https://open.spotify.com:444/playlist/\(validPlaylist)",
+            "https://open.spotify.com/playlist/\(validPlaylist)#fragment",
+            "https://open.spotify.com//playlist/\(validPlaylist)",
+            "https://open.spotify.com/playlist/%33\(validPlaylist.dropFirst())",
+            "spotify:track:\(validPlaylist)",
+            "spotify:playlist:\(validPlaylist):extra",
+            "spotify:playlist:\(validPlaylist)?si=share",
+            "spotify:playlist:short"
         ] {
             verifyDiscovery(SpotifyPlaylistLinks.playlistID(from: invalid) == nil,
                             "reject unrelated or malformed playlist URLs")

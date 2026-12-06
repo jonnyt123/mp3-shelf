@@ -236,7 +236,7 @@ final class SpotifyService: NSObject, ObservableObject {
               Self.isValidPlaylistID(identifier),
               let url = URL(string: "https://api.spotify.com/v1/playlists/\(identifier)")
         else {
-            throw SpotifyError.api("Enter a valid open.spotify.com/playlist/… share link.")
+            throw SpotifyError.api("Enter a valid Spotify playlist link or spotify:playlist:… URI.")
         }
         let generation = authorizationGeneration
         let playlist: SpotifyPlaylist = try await request(url)
@@ -245,6 +245,10 @@ final class SpotifyService: NSObject, ObservableObject {
         try Task.checkCancellation()
         guard generation == authorizationGeneration, token != nil else {
             throw SpotifyError.notConnected
+        }
+        guard playlist.id == identifier,
+              !playlist.name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+            throw SpotifyError.api("Spotify returned metadata for an unexpected or unnamed playlist.")
         }
         return playlist
     }

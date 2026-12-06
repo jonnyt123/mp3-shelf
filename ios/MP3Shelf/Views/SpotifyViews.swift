@@ -46,7 +46,7 @@ struct SpotifyConnectView: View {
             .listRowBackground(ShelfTheme.surface)
             if spotify.isConnected {
                 Section("PASTE A SPOTIFY PLAYLIST LINK") {
-                    TextField("https://open.spotify.com/playlist/…", text: $playlistLink)
+                    TextField("Spotify playlist link or URI", text: $playlistLink)
                         .textInputAutocapitalization(.never)
                         .autocorrectionDisabled()
                         .keyboardType(.URL)
@@ -78,7 +78,7 @@ struct SpotifyConnectView: View {
                                 }
                                 .buttonStyle(.borderedProminent).tint(ShelfTheme.accent)
                                 .disabled(importingID != nil)
-                                if let link = playlist.external_urls?.spotify, let url = URL(string: link) {
+                                if let link = SpotifyPlaylistLinks.canonicalURL(forID: playlist.id), let url = URL(string: link) {
                                     Link("Open in Spotify", destination: url).font(.caption)
                                 }
                             }
@@ -137,8 +137,7 @@ struct SpotifyConnectView: View {
         do {
             let wishes = try await spotify.getTrackList(for: list)
             let report = library.importPlaylist(wishes: wishes, name: list.name,
-                sourceURL: list.external_urls?.spotify ??
-                    "https://open.spotify.com/playlist/\(list.id)")
+                sourceURL: SpotifyPlaylistLinks.canonicalURL(forID: list.id))
             if report.missing > 0 && library.discoveryJob(for: report.playlistID) == nil {
                 // First-time import queues everything. Existing Spotify links
                 // are synced incrementally inside MusicLibrary instead of

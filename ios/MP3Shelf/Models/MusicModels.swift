@@ -5,18 +5,39 @@ import Foundation
 /// Accept a normal Spotify playlist share link without following redirects or
 /// accidentally allowing unrelated hosts into authenticated API requests.
 enum SpotifyPlaylistLinks {
+    static func isValidID(_ id: String) -> Bool {
+        id.utf8.count == 22 && id.utf8.allSatisfy {
+            (48...57).contains($0) || (65...90).contains($0) || (97...122).contains($0)
+        }
+    }
+
+    static func canonicalURL(forID id: String) -> String? {
+        guard isValidID(id) else { return nil }
+        return "https://open.spotify.com/playlist/\(id)"
+    }
+
     static func playlistID(from value: String) -> String? {
-        guard let url = URLComponents(string: value.trimmingCharacters(in: .whitespacesAndNewlines)),
+        let input = value.trimmingCharacters(in: .whitespacesAndNewlines)
+        // Spotify's native share URI contains the same opaque base62 ID.
+        let uri = input.split(separator: ":", omittingEmptySubsequences: false)
+        if uri.count == 3, uri[0].lowercased() == "spotify", uri[1] == "playlist" {
+            let id = String(uri[2])
+            return isValidID(id) ? id : nil
+        }
+        guard let url = URLComponents(string: input),
               url.scheme?.lowercased() == "https",
               url.host?.lowercased() == "open.spotify.com",
-              url.user == nil, url.password == nil else { return nil }
-        let segments = url.path.split(separator: "/")
-        guard segments.count == 2, segments[0] == "playlist" else { return nil }
-        let identifier = String(segments[1])
-        guard identifier.count == 22, identifier.allSatisfy({ $0.isASCII && $0.isLetter || $0.isASCII && $0.isNumber }) else {
-            return nil
-        }
-        return identifier
+              url.user == nil, url.password == nil,
+              url.port == nil || url.port == 443,
+              url.fragment == nil else { return nil }
+        // Inspect the encoded path so hidden delimiters or encoded IDs are
+        // not silently reinterpreted as a different playlist identity.
+        var path = url.percentEncodedPath
+        if path.hasSuffix("/") { path.removeLast() }
+        let segments = path.split(separator: "/", omittingEmptySubsequences: false)
+        guard segments.count == 3, segments[0].isEmpty, segments[1] == "playlist" else { return nil }
+        let identifier = String(segments[2])
+        return isValidID(identifier) ? identifier : nil
     }
 }
 
