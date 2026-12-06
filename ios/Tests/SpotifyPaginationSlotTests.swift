@@ -121,15 +121,7 @@ enum SpotifyPaginationSlotTests {
             from: #"{"items":[{"item":{"name":"Episode","type":"episode","artists":[{"name":"Host"}]},"track":{"name":"Studio Song","type":"track","artists":[{"name":"Artist"}],"duration_ms":201000}},{"item":{"name":123,"artists":[]},"track":{"name":"Fallback","type":"track","artists":[{"name":"Second Artist"}]}},{"track":{"name":"Credits","type":"track","artists":[null,{"name":9},{"name":"Valid Artist"}],"album":{"name":42},"duration_ms":"unknown","external_urls":[]}},{"item":{"name":"Missing Artist","type":"track","artists":[null]}},null],"next":"?limit=5&offset=5"}"#.data(using: .utf8)!)
         check(mixed.rawItemCount == 5 && mixed.items.count == 4,
               "nested decoder retains raw positions and skips null entries")
-        let selected = mixed.items.compactMap { entry -> SpotifyTrack? in
-            [entry.item, entry.track].compactMap { $0 }.first {
-                $0.type == "track" &&
-                !$0.name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty &&
-                ($0.artists ?? []).contains {
-                    !$0.name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-                }
-            }
-        }
+        let selected = mixed.items.compactMap(\.usableRecording)
         check(selected.map(\.name) == ["Studio Song", "Fallback", "Credits"],
               "episode and malformed primary envelopes fall back to usable recordings")
         check(selected[2].artists?.map(\.name) == ["Valid Artist"] &&
@@ -149,15 +141,7 @@ enum SpotifyPaginationSlotTests {
         // than silently importing a title without a credible artist.
         let fallbackCases = try JSONDecoder().decode(SpotifyPage<SpotifyPlaylistItem>.self,
             from: #"{"items":[{"item":{"name":"Wrong Primary","type":"track","artists":[{"name":"  "}]},"track":{"name":"Correct Studio","type":"track","artists":[{"name":"Actual Artist"}],"duration_ms":203456}},{"item":{"name":"Podcast","type":"episode","artists":[{"name":"Host"}]},"track":{"name":"Actual Recording","type":"track","artists":[{"name":"Actual Artist"}]}},{"item":{"name":"Karaoke","type":"episode","artists":[{"name":"Host"}]}},{"track":{"name":"Missing Type","artists":[{"name":"Artist"}]}}],"next":"?limit=4&offset=4"}"#.data(using: .utf8)!)
-        let recovered = fallbackCases.items.compactMap { entry -> SpotifyTrack? in
-            [entry.item, entry.track].compactMap { $0 }.first {
-                $0.type == "track" &&
-                !$0.name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty &&
-                ($0.artists ?? []).contains {
-                    !$0.name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-                }
-            }
-        }
+        let recovered = fallbackCases.items.compactMap(\.usableRecording)
         check(recovered.map(\.name) == ["Correct Studio", "Actual Recording"],
               "unusable primary metadata falls back without accepting episodes or unknown types")
         check(recovered.first?.duration_ms == 203456 && fallbackCases.rawItemCount == 4 &&
@@ -165,6 +149,14 @@ enum SpotifyPaginationSlotTests {
               "fallback retains recording duration and unfiltered pagination cursor")
         check(mixed.next == "?limit=5&offset=5",
               "nested metadata failures do not corrupt continuation cursor")
+        // Local-file entries may carry ordinary-looking title and artist metadata.
+        // The production selector must exclude them while preserving raw offsets.
+        let localCases = try JSONDecoder().decode(SpotifyPage<SpotifyPlaylistItem>.self,
+            from: Data(#"{"items":[{"is_local":true,"track":{"name":"Wrapper Local","type":"track","artists":[{"name":"Artist"}]}},{"item":{"name":"Track Local","type":"track","is_local":true,"artists":[{"name":"Artist"}]}},{"track":{"name":"URI Local","type":"track","uri":"spotify:local:Artist:Album:Title:200","artists":[{"name":"Artist"}]}},{"is_local":"false","track":{"name":"Malformed Wrapper","type":"track","artists":[{"name":"Artist"}]}},{"track":{"name":"Malformed Track","type":"track","is_local":null,"artists":[{"name":"Artist"}]}},{"is_local":false,"item":{"name":"Remote","type":"track","is_local":false,"artists":[{"name":"Artist"}]}},{"item":{"name":"Local Primary","type":"track","is_local":true,"artists":[{"name":"Artist"}]},"track":{"name":"Remote Fallback","type":"track","artists":[{"name":"Artist"}]}},{"track":{"name":"Remote","type":"track","artists":[{"name":"Artist"}]}}],"next":"?limit=8&offset=8"}"#.utf8))
+        check(localCases.rawItemCount == 8 && localCases.items.count == 8,
+              "unsupported local entries retain all server cursor slots")
+        check(localCases.items.compactMap(\.usableRecording).map(\.name) == ["Remote", "Remote Fallback", "Remote"],
+              "local flags and URIs fail closed; valid fallback and repeated remote entries survive in order")
         let currentPage = URL(string: "https://api.spotify.com/v1/playlists/123/items?limit=50")!
         let followingPage = "?limit=50&offset=50"
         // Cursor security and progress: never send a bearer token to another

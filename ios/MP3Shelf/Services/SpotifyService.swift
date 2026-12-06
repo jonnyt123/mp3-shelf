@@ -273,14 +273,7 @@ final class SpotifyService: NSObject, ObservableObject {
                 // redacted track even when a usable legacy "track" envelope
                 // is present. Select the first *usable recording*, rather
                 // than allowing a non-track item to hide a valid fallback.
-                let track = [entry.item, entry.track].compactMap { $0 }.first { candidate in
-                    candidate.type == "track" &&
-                    !candidate.name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty &&
-                    (candidate.artists ?? []).contains {
-                        !$0.name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-                    }
-                }
-                guard let track else { continue }
+                guard let track = entry.usableRecording else { continue }
                 // Spotify may return unavailable, partially redacted, or malformed
                 // playlist entries. Never feed missing artist/title identities to
                 // automatic recording discovery: a title-only match can import a
@@ -737,7 +730,22 @@ private struct SpotifyPlaylistItem: Decodable {
     let item: SpotifyTrack?
     let track: SpotifyTrack?
 
-    private enum CodingKeys: String, CodingKey { case item, track }
+    let isLocal: Bool
+
+    private enum CodingKeys: String, CodingKey { case item, track, is_local }
+
+    /// A local Spotify file is not a downloadable catalog recording. Keep its
+    /// original page slot, but do not use its metadata to discover substitutes.
+    var usableRecording: SpotifyTrack? {
+        guard !isLocal else { return nil }
+        return [item, track].compactMap { $0 }.first { candidate in
+            !candidate.isLocal && candidate.type == "track" &&
+            !candidate.name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty &&
+            (candidate.artists ?? []).contains {
+                !$0.name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            }
+        }
+    }
 
     init(from decoder: Decoder) throws {
         // Spotify can return unavailable, deleted or partially redacted
@@ -746,6 +754,9 @@ private struct SpotifyPlaylistItem: Decodable {
         // Decode each supported envelope independently so legacy "track"
         // entries still work if the newer "item" is unusable.
         let container = try decoder.container(keyedBy: CodingKeys.self)
+        // Absent flags are supported for legacy responses. A present but
+        // malformed flag is not reliable evidence that this is a remote track.
+        isLocal = container.contains(.is_local) && (try? container.decode(Bool.self, forKey: .is_local)) != false
         item = try? container.decode(SpotifyTrack.self, forKey: .item)
         track = try? container.decode(SpotifyTrack.self, forKey: .track)
     }
@@ -757,9 +768,10 @@ private struct SpotifyTrack: Decodable {
     let album: SpotifyAlbum?
     let external_urls: SpotifyURLContainer?
     let duration_ms: Int?
+    let isLocal: Bool
 
     private enum CodingKeys: String, CodingKey {
-        case name, type, artists, album, external_urls, duration_ms
+        case name, type, artists, album, external_urls, duration_ms, is_local, uri
     }
 
     init(from decoder: Decoder) throws {
@@ -770,6 +782,9 @@ private struct SpotifyTrack: Decodable {
         // entire song when one credited artist is redacted or malformed.
         name = try container.decode(String.self, forKey: .name)
         type = try? container.decode(String.self, forKey: .type)
+        let uri = try? container.decode(String.self, forKey: .uri)
+        isLocal = (container.contains(.is_local) && (try? container.decode(Bool.self, forKey: .is_local)) != false) ||
+            uri?.lowercased().hasPrefix("spotify:local:") == true
         album = try? container.decode(SpotifyAlbum.self, forKey: .album)
         external_urls = try? container.decode(SpotifyURLContainer.self, forKey: .external_urls)
         // A negative or implausibly long duration is not reliable matching evidence.
