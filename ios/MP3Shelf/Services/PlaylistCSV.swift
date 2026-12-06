@@ -290,9 +290,31 @@ enum SourceAudioIdentity {
             return .title
         }
         let wantedArtist = MusicMatching.key(requested.artist)
-        if let embedded = normalized(artist), !wantedArtist.isEmpty,
-           embedded != wantedArtist &&
-           !embedded.contains(wantedArtist) && !wantedArtist.contains(embedded) {
+        if let artist, let embedded = normalized(artist), !wantedArtist.isEmpty {
+            // Compare complete artist identities, not arbitrary substrings.
+            // Explicit feature credits are allowed only after the lead artist.
+            func leadCredit(_ value: String) -> String {
+                let pattern = #"\s+(?:[\(\[]\s*)?(?:feat\.?|ft\.?|featuring)\s+"#
+                if let range = value.range(of: pattern, options: [.regularExpression, .caseInsensitive]) {
+                    return MusicMatching.key(String(value[..<range.lowerBound]))
+                }
+                return MusicMatching.key(value)
+            }
+            let primary = requested.artistNames?.first.flatMap(normalized) ?? leadCredit(requested.artist)
+            if embedded != wantedArtist && (primary.isEmpty || leadCredit(artist) != primary) {
+                return .artist
+            }
+        }
+        return nil
+    }
+
+    static func conflictingField(titles: [String], artists: [String],
+                                 requested: PlaylistWish) -> Conflict? {
+        // A valid first tag must not mask a conflicting second tag.
+        if titles.contains(where: { conflictingField(title: $0, artist: nil, requested: requested) != nil }) {
+            return .title
+        }
+        if artists.contains(where: { conflictingField(title: nil, artist: $0, requested: requested) != nil }) {
             return .artist
         }
         return nil

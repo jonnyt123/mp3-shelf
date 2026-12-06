@@ -1395,12 +1395,12 @@ final class MusicLibrary: ObservableObject {
     /// rather than overwrite those tags with the playlist's desired metadata.
     private func validateEmbeddedIdentity(fileURL: URL, matching wish: PlaylistWish) throws {
         let metadata = AVURLAsset(url: fileURL).commonMetadata
-        func tag(_ key: AVMetadataKey) -> String? {
+        func tags(_ key: AVMetadataKey) -> [String] {
             AVMetadataItem.metadataItems(from: metadata, withKey: key,
-                                         keySpace: .common).first?.stringValue
+                                         keySpace: .common).compactMap(\.stringValue)
         }
         if let conflict = SourceAudioIdentity.conflictingField(
-            title: tag(.commonKeyTitle), artist: tag(.commonKeyArtist),
+            titles: tags(.commonKeyTitle), artists: tags(.commonKeyArtist),
             requested: wish) {
             throw MusicLibraryError.recordingMetadataMismatch(conflict.rawValue)
         }

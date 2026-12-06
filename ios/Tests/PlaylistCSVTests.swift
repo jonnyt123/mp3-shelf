@@ -250,6 +250,24 @@ enum PlaylistCSVTests {
             title: "Untitled", artist: "Unknown Artist",
             requested: requestedAudio) == nil,
             "generic metadata placeholders do not create false conflicts")
+        check(SourceAudioIdentity.conflictingField(title: "Blue Sky", artist: "Eva", requested: requestedAudio) == .artist,
+            "partial artist names cannot prove recording identity")
+        check(SourceAudioIdentity.conflictingField(title: "Blue Sky", artist: "Eva Rivers Tribute", requested: requestedAudio) == .artist,
+            "tribute artist is not the requested performer")
+        check(SourceAudioIdentity.conflictingField(title: "Blue Sky", artist: "Guest ft. Eva Rivers", requested: requestedAudio) == .artist,
+            "the requested lead artist cannot appear only as a feature")
+        check(SourceAudioIdentity.conflictingField(titles: ["Blue Sky", "Wrong"], artists: ["Eva Rivers"],
+            requested: requestedAudio) == .title, "contradictory second title cannot be ignored")
+        check(SourceAudioIdentity.conflictingField(titles: ["Blue Sky"], artists: ["Eva Rivers", "Wrong"],
+            requested: requestedAudio) == .artist, "contradictory second artist cannot be ignored")
+        check(SourceAudioIdentity.conflictingField(titles: ["Untitled", "Blue Sky"], artists: ["Unknown Artist", "Eva Rivers"],
+            requested: requestedAudio) == nil, "placeholder tags remain inconclusive")
+        let collaboration = PlaylistWish(title: "Blue Sky", artist: "Eva Rivers, Guest",
+            album: "", spotifyURL: nil, artistNames: ["Eva Rivers", "Guest"])
+        check(SourceAudioIdentity.conflictingField(title: "Blue Sky", artist: "Eva Rivers", requested: collaboration) == nil,
+            "explicit primary Spotify artist can match a lead-only tag")
+        check(SourceAudioIdentity.conflictingField(title: "Blue Sky", artist: "Guest", requested: collaboration) == .artist,
+            "guest-only tag cannot match primary artist")
         let newTrack = PlaylistWish(title: "New Song", artist: "Fresh Artist",
                                     album: "New Album", spotifyURL: nil, durationSeconds: 201)
         let previous = [
