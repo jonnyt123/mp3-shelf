@@ -1414,7 +1414,11 @@ final class MusicLibrary: ObservableObject {
         }
         try validateEmbeddedIdentity(fileURL: fileURL, matching: wish)
         let temporary = manager.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".mp3")
-        defer { try? manager.removeItem(at: temporary) }
+        let tagged = manager.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".mp3")
+        defer {
+            try? manager.removeItem(at: temporary)
+            try? manager.removeItem(at: tagged)
+        }
         var importURL = fileURL
         let savedBitrate = UserDefaults.standard.integer(forKey: "mp3shelf.downloadMP3Bitrate")
         let bitrate = [128, 192, 256, 320].contains(savedBitrate) ? savedBitrate : 192
@@ -1432,16 +1436,31 @@ final class MusicLibrary: ObservableObject {
                   try DownloadedAudioFormat.isAAC(fileURL) {
             // A verified AAC/M4A source can be saved without a lossy re-encode.
         } else if try !DownloadedAudioFormat.isMP3(fileURL) {
+            // Read metadata only after verifying the source recording identity.
+            // Preserve bounded source artwork rather than fetching unrelated images.
+            let metadata = AVURLAsset(url: fileURL).commonMetadata
+            let sourceAlbum = AVMetadataItem.metadataItems(from: metadata,
+                withKey: AVMetadataKey.commonKeyAlbumName, keySpace: .common).first?.stringValue ?? ""
+            let artwork = AVMetadataItem.metadataItems(from: metadata,
+                withKey: AVMetadataKey.commonKeyArtwork, keySpace: .common).first?.dataValue
+            let validArtwork = artwork.flatMap { data -> Data? in
+                guard data.count <= 5 * 1024 * 1024, UIImage(data: data) != nil else { return nil }
+                return data
+            }
+            let tag = MP3EmbeddedMetadata.tag(title: wish.title, artist: wish.artist,
+                album: wish.album.isEmpty ? sourceAlbum : wish.album, artwork: validArtwork)
             try await withTaskCancellationHandler(operation: {
                 try await Task.detached(priority: .utility) {
                     try ShelfPCMConversion.encode(fileURL, to: temporary, expectedDuration: wish.durationSeconds,
                                                   progress: conversionProgress, bitrate: bitrate)
+                    try MP3EmbeddedMetadata.write(tag: tag, audio: temporary, to: tagged,
+                                                   progress: conversionProgress)
                 }.value
             }, onCancel: { conversionProgress.cancel() })
-            guard try DownloadedAudioFormat.isMP3(temporary) else {
+            guard try DownloadedAudioFormat.isMP3(tagged) else {
                 throw MusicLibraryError.downloadedFormatIsNotMP3
             }
-            importURL = temporary
+            importURL = tagged
         }
         try Task.checkCancellation()
         guard !conversionProgress.isCancelled else { throw CancellationError() }

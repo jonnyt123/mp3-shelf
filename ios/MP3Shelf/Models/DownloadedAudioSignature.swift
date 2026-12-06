@@ -86,3 +86,78 @@ enum DownloadedAudioSignature {
         return nil
     }
 }
+
+/// ID3v2.3 tags for newly converted MP3s. The original recording is never edited.
+/// Text frames use UTF-16LE with a BOM for international song and artist names.
+enum MP3EmbeddedMetadata {
+    static func tag(title: String, artist: String, album: String, artwork: Data?) -> Data {
+        var frames = Data()
+        func appendFrame(_ id: String, _ payload: Data) {
+            let length = UInt32(payload.count)
+            frames.append(contentsOf: id.utf8)
+            frames.append(contentsOf: [UInt8(truncatingIfNeeded: length >> 24),
+                UInt8(truncatingIfNeeded: length >> 16), UInt8(truncatingIfNeeded: length >> 8),
+                UInt8(truncatingIfNeeded: length), 0, 0])
+            frames.append(payload)
+        }
+        func textFrame(_ id: String, _ value: String) {
+            // Bound untrusted metadata and strip embedded string terminators.
+            let clean = String(value.prefix(4096)).replacingOccurrences(of: "\0", with: "")
+            guard !clean.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+                  let encoded = clean.data(using: .utf16LittleEndian), encoded.count <= 32768 else { return }
+            var payload = Data([1, 0xFF, 0xFE])
+            payload.append(encoded)
+            appendFrame(id, payload)
+        }
+        textFrame("TIT2", title)
+        textFrame("TPE1", artist)
+        textFrame("TALB", album)
+        if let artwork, artwork.count <= 5 * 1024 * 1024 {
+            let mime: String?
+            if artwork.starts(with: [0xFF, 0xD8, 0xFF]) { mime = "image/jpeg" }
+            else if artwork.starts(with: [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A]) { mime = "image/png" }
+            else { mime = nil }
+            if let mime {
+                // ISO-8859-1 empty description, picture type 3 (front cover).
+                var payload = Data([0])
+                payload.append(contentsOf: mime.utf8)
+                payload.append(contentsOf: [0, 3, 0])
+                payload.append(artwork)
+                appendFrame("APIC", payload)
+            }
+        }
+        guard !frames.isEmpty else { return Data() }
+        // ID3v2.3 tag sizes are syncsafe; frame sizes are ordinary big-endian.
+        let size = frames.count
+        var result = Data([0x49, 0x44, 0x33, 3, 0, 0,
+            UInt8((size >> 21) & 127), UInt8((size >> 14) & 127),
+            UInt8((size >> 7) & 127), UInt8(size & 127)])
+        result.append(frames)
+        return result
+    }
+
+    /// Write only to an exclusively created temporary destination, streaming the
+    /// encoded audio in bounded chunks. A failed or cancelled write removes only
+    /// its own destination; the source and pre-existing files remain intact.
+    static func write(tag: Data, audio source: URL, to destination: URL, progress: Progress) throws {
+        guard !progress.isCancelled else { throw CancellationError() }
+        let input = try FileHandle(forReadingFrom: source)
+        defer { try? input.close() }
+        try tag.write(to: destination, options: .withoutOverwriting)
+        do {
+            let output = try FileHandle(forWritingTo: destination)
+            defer { try? output.close() }
+            try output.seekToEnd()
+            while let chunk = try input.read(upToCount: 256 * 1024), !chunk.isEmpty {
+                guard !progress.isCancelled else { throw CancellationError() }
+                try output.write(contentsOf: chunk)
+            }
+            guard !progress.isCancelled else { throw CancellationError() }
+            try output.synchronize()
+            try output.close()
+        } catch {
+            try? FileManager.default.removeItem(at: destination)
+            throw error
+        }
+    }
+}

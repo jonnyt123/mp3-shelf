@@ -62,5 +62,36 @@ enum DownloadedAudioSignatureTests {
         check(linkedData == Data(mp4), "Correctly suffixed hard link preserves audio bytes")
         try FileManager.default.removeItem(at: alias)
         check(FileManager.default.fileExists(atPath: misleadingPath.path), "Removing decode alias retains recoverable staged download")
+
+        let audio = folder.appendingPathComponent("untagged.mp3")
+        try Data(mp3).write(to: audio)
+        let tagged = folder.appendingPathComponent("tagged.mp3")
+        let cover = Data([0xFF, 0xD8, 0xFF, 0xD9])
+        let tag = MP3EmbeddedMetadata.tag(title: "Été 夜", artist: "Artist 🎵", album: "Album", artwork: cover)
+        check(tag.prefix(6) == Data([73, 68, 51, 3, 0, 0]), "ID3v2.3 header")
+        let length = tag[6...9].reduce(0) { ($0 << 7) | Int($1) }
+        check(length == tag.count - 10, "ID3 tag length is syncsafe")
+        check(tag.range(of: Data("APIC".utf8)) != nil, "JPEG cover frame is present")
+        check(MP3EmbeddedMetadata.tag(title: "", artist: "", album: "", artwork: Data([1, 2, 3])).isEmpty,
+              "invalid artwork is ignored")
+        try MP3EmbeddedMetadata.write(tag: tag, audio: audio, to: tagged, progress: Progress(totalUnitCount: 1))
+        let saved = try Data(contentsOf: tagged)
+        check(saved == tag + Data(mp3), "tagged output preserves exact original MPEG bytes")
+        do {
+            try MP3EmbeddedMetadata.write(tag: tag, audio: audio, to: tagged, progress: Progress(totalUnitCount: 1))
+            fatalError("Existing tagged output was overwritten")
+        } catch {
+            let preserved = try Data(contentsOf: tagged)
+            check(preserved == saved, "existing output remains intact")
+        }
+        let cancelled = Progress(totalUnitCount: 1)
+        cancelled.cancel()
+        let cancelledURL = folder.appendingPathComponent("cancelled.mp3")
+        do {
+            try MP3EmbeddedMetadata.write(tag: tag, audio: audio, to: cancelledURL, progress: cancelled)
+            fatalError("Cancelled tag write succeeded")
+        } catch is CancellationError {
+            check(!FileManager.default.fileExists(atPath: cancelledURL.path), "cancelled tag write leaves no output")
+        }
     }
 }
