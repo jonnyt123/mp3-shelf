@@ -63,6 +63,26 @@ enum DownloadedAudioSignatureTests {
         try FileManager.default.removeItem(at: alias)
         check(FileManager.default.fileExists(atPath: misleadingPath.path), "Removing decode alias retains recoverable staged download")
 
+        // Large ID3 tags must be skipped on disk, not accepted as MP3 by assumption.
+        let largeTag = Data([73, 68, 51, 3, 0, 0, 0, 0, 8, 0]) + Data(repeating: 0, count: 1024)
+        let paddedMP3 = Data(mp3) + Data(repeating: 0, count: 417 - mp3.count)
+        let paddedAAC = Data(adts) + Data(repeating: 0, count: 128 - adts.count)
+        let taggedFixture = folder.appendingPathComponent("large-tag.mp3")
+        for (payload, expected) in [(paddedMP3, DownloadedAudioSignature.Container.mp3),
+                                    (paddedAAC, .aac)] {
+            try (largeTag + payload).write(to: taggedFixture)
+            let detected = try DownloadedAudioSignature.identify(taggedFixture)
+            check(detected == expected, "large ID3 prefix preserves actual payload codec")
+        }
+        try (largeTag + Data(repeating: 0, count: 512)).write(to: taggedFixture)
+        let invalid = try DownloadedAudioSignature.identify(taggedFixture)
+        check(invalid == nil, "ID3 followed by non-audio is rejected")
+        try (largeTag + paddedMP3.prefix(416)).write(to: taggedFixture)
+        let truncated = try DownloadedAudioSignature.identify(taggedFixture)
+        check(truncated == nil, "ID3 cannot hide truncated MPEG frame")
+        check(DownloadedAudioSignature.identify(prefix: Array(largeTag.prefix(64)), fileSize: 2000) == nil,
+              "metadata-only prefix cannot prove codec identity")
+
         let audio = folder.appendingPathComponent("untagged.mp3")
         try Data(mp3).write(to: audio)
         let tagged = folder.appendingPathComponent("tagged.mp3")

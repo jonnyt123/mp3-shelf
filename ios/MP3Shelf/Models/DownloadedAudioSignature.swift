@@ -19,7 +19,8 @@ enum DownloadedAudioSignature {
         }
     }
 
-    /// Reads at most 64 bytes; does not load a potentially 100 MB audio file.
+    /// Read at most two 64-byte prefixes, seeking over a leading ID3 tag.
+    /// An ID3 header alone is not evidence of an MPEG recording.
     static func identify(_ url: URL) throws -> Container? {
         let attributes = try FileManager.default.attributesOfItem(atPath: url.path)
         guard let fileSize = (attributes[.size] as? NSNumber)?.int64Value,
@@ -27,11 +28,36 @@ enum DownloadedAudioSignature {
         let input = try FileHandle(forReadingFrom: url)
         defer { try? input.close() }
         let prefix = try input.read(upToCount: 64) ?? Data()
-        return identify(prefix: Array(prefix), fileSize: fileSize)
+        let bytes = Array(prefix)
+        if bytes.starts(with: [0x49, 0x44, 0x33]) {
+            guard let offset = id3PayloadOffset(bytes, fileSize: fileSize) else { return nil }
+            try input.seek(toOffset: UInt64(offset))
+            let payload = try input.read(upToCount: 64) ?? Data()
+            return identifyUntagged(prefix: Array(payload), fileSize: fileSize - offset)
+        }
+        return identifyUntagged(prefix: bytes, fileSize: fileSize)
     }
 
-    /// Exposed to the isolated Swift regression tests without AVFoundation.
+    private static func id3PayloadOffset(_ bytes: [UInt8], fileSize: Int64) -> Int64? {
+        guard bytes.count >= 10, (2...4).contains(bytes[3]), bytes[4] != 0xFF,
+              bytes[6...9].allSatisfy({ $0 < 0x80 }) else { return nil }
+        let tagSize = bytes[6...9].reduce(Int64(0)) { ($0 << 7) | Int64($1) }
+        let footer = bytes[3] == 4 && (bytes[5] & 0x10) != 0 ? Int64(10) : 0
+        let offset = tagSize + 10 + footer
+        return fileSize - offset >= 16 ? offset : nil
+    }
+
+    /// Prefix-only callers must supply bytes after the tag to establish codec identity.
     static func identify(prefix bytes: [UInt8], fileSize: Int64) -> Container? {
+        if bytes.starts(with: [0x49, 0x44, 0x33]) {
+            guard let offset = id3PayloadOffset(bytes, fileSize: fileSize),
+                  offset < Int64(bytes.count) else { return nil }
+            return identifyUntagged(prefix: Array(bytes.dropFirst(Int(offset))), fileSize: fileSize - offset)
+        }
+        return identifyUntagged(prefix: bytes, fileSize: fileSize)
+    }
+
+    private static func identifyUntagged(prefix bytes: [UInt8], fileSize: Int64) -> Container? {
         guard fileSize >= 16, bytes.count >= 12 else { return nil }
         func match(_ offset: Int, _ ascii: [UInt8]) -> Bool {
             bytes.count >= offset + ascii.count &&
@@ -45,15 +71,6 @@ enum DownloadedAudioSignature {
             let size = bytes.prefix(4).reduce(UInt32(0)) { ($0 << 8) | UInt32($1) }
             if size >= 16 && Int64(size) <= fileSize { return .m4a }
             return nil
-        }
-        if match(0, Array("ID3".utf8)), bytes.count >= 10 {
-            // A syntactically valid ID3v2 prefix may precede a large artwork
-            // tag, so do not require the first MPEG frame within 64 bytes.
-            guard (2...4).contains(bytes[3]), bytes[4] != 0xFF,
-                  bytes[6...9].allSatisfy({ $0 < 0x80 }) else { return nil }
-            let tagSize = bytes[6...9].reduce(Int64(0)) { ($0 << 7) | Int64($1) }
-            let footer = bytes[3] == 4 && (bytes[5] & 0x10) != 0 ? Int64(10) : 0
-            return tagSize + 10 + footer < fileSize ? .mp3 : nil
         }
         if bytes[0] == 0xFF {
             // ADTS AAC: validate the sample-rate index and first complete frame.
