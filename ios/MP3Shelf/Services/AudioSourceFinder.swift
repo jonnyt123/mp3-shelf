@@ -1479,58 +1479,46 @@ extension AudioSourceFinder {
         return (next, Array(eligible.dropFirst()))
     }
 
+    struct CatalogProvider: Sendable {
+        let rank: Int
+        let name: String
+        let lookup: @Sendable (PlaylistWish, Bool) async throws -> AudioCatalogMatch?
+    }
+
     static func discover(for wish: PlaylistWish,
                          allowsCellular: Bool = false) async throws -> CatalogSearchReport {
+        let providers: [CatalogProvider] = [
+            .init(rank: 0, name: "Audius", lookup: { try await findAudius(for: $0, allowsCellular: $1) }),
+            .init(rank: 1, name: "Openverse", lookup: { try await findOpenverse(for: $0, allowsCellular: $1) }),
+            .init(rank: 2, name: "Wikimedia Commons", lookup: { try await findCommons(for: $0, allowsCellular: $1) }),
+            .init(rank: 3, name: "Internet Archive", lookup: { try await find(for: $0, allowsCellular: $1) }),
+            .init(rank: 4, name: "ccMixter", lookup: { try await findCCMixter(for: $0, allowsCellular: $1) })
+        ]
+        return try await discover(for: wish, allowsCellular: allowsCellular, providers: providers)
+    }
+
+    static func discover(for wish: PlaylistWish, allowsCellular: Bool,
+                         providers: [CatalogProvider]) async throws -> CatalogSearchReport {
         try Task.checkCancellation()
         let found = await withTaskGroup(of: CatalogLookup.self, returning: [CatalogLookup].self) { group in
-            group.addTask {
-                do {
-                    return CatalogLookup(rank: 0, provider: "Audius",
-                        candidate: try await findAudius(for: wish, allowsCellular: allowsCellular),
-                        failure: nil)
-                } catch {
-                    return CatalogLookup(rank: 0, provider: "Audius", candidate: nil,
-                                         failure: error.localizedDescription)
-                }
-            }
-            group.addTask {
-                do {
-                    return CatalogLookup(rank: 1, provider: "Openverse",
-                        candidate: try await findOpenverse(for: wish, allowsCellular: allowsCellular),
-                        failure: nil)
-                } catch {
-                    return CatalogLookup(rank: 1, provider: "Openverse", candidate: nil,
-                                         failure: error.localizedDescription)
-                }
-            }
-            group.addTask {
-                do {
-                    return CatalogLookup(rank: 2, provider: "Wikimedia Commons",
-                        candidate: try await findCommons(for: wish, allowsCellular: allowsCellular),
-                        failure: nil)
-                } catch {
-                    return CatalogLookup(rank: 2, provider: "Wikimedia Commons", candidate: nil,
-                                         failure: error.localizedDescription)
-                }
-            }
-            group.addTask {
-                do {
-                    return CatalogLookup(rank: 3, provider: "Internet Archive",
-                        candidate: try await find(for: wish, allowsCellular: allowsCellular),
-                        failure: nil)
-                } catch {
-                    return CatalogLookup(rank: 3, provider: "Internet Archive", candidate: nil,
-                                         failure: error.localizedDescription)
-                }
-            }
-            group.addTask {
-                do {
-                    return CatalogLookup(rank: 4, provider: "ccMixter",
-                        candidate: try await findCCMixter(for: wish, allowsCellular: allowsCellular),
-                        failure: nil)
-                } catch {
-                    return CatalogLookup(rank: 4, provider: "ccMixter", candidate: nil,
-                                         failure: error.localizedDescription)
+            for provider in providers {
+                group.addTask {
+                    do {
+                        return CatalogLookup(rank: provider.rank, provider: provider.name,
+                            candidate: try await provider.lookup(wish, allowsCellular), failure: nil)
+                    } catch {
+                        // Foundation errors may contain signed URLs or request details.
+                        let failure: String
+                        if let sourceError = error as? SourceError {
+                            failure = sourceError.localizedDescription
+                        } else if let networkError = error as? URLError {
+                            failure = "Network error (\(networkError.code.rawValue))."
+                        } else {
+                            failure = "Catalog lookup failed."
+                        }
+                        return CatalogLookup(rank: provider.rank, provider: provider.name,
+                                             candidate: nil, failure: failure)
+                    }
                 }
             }
             var results: [CatalogLookup] = []

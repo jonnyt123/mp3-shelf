@@ -7,7 +7,7 @@ func verify(_ condition: @autoclosure () -> Bool, _ description: String) {
 
 @main
 enum AudioSourceFinderTests {
-    static func main() throws {
+    static func main() async throws {
         let wish = PlaylistWish(title: "The Song", artist: "The Artist",
                                 album: "The Album", spotifyURL: nil, durationSeconds: 212)
         let fallbackRequest = WebAudioSearch.searchRequest(
@@ -169,6 +169,53 @@ enum AudioSourceFinderTests {
             licenseURL: URL(string: "https://creativecommons.org/licenses/by/4.0/")!,
             sourceName: "Wikimedia Commons")
         let discovered = [archiveMatch, commonsMatch]
+        let providerReport = try await AudioSourceFinder.discover(for: wish, allowsCellular: false, providers: [
+            .init(rank: 2, name: "Commons", lookup: { _, _ in commonsMatch }),
+            .init(rank: 0, name: "Archive", lookup: { requested, cellular in
+                precondition(requested.title == "The Song" && !cellular)
+                try await Task.sleep(nanoseconds: 1_000_000)
+                return archiveMatch
+            }),
+            .init(rank: 1, name: "Failure", lookup: { _, _ in
+                throw NSError(domain: "secret-signed-url", code: 1)
+            }),
+            .init(rank: 3, name: "Duplicate", lookup: { _, _ in archiveMatch })
+        ])
+        verify(providerReport.candidates == discovered,
+               "modular providers preserve priority and isolate failed and duplicate results")
+        verify(providerReport.warnings == ["Failure: Catalog lookup failed."],
+               "unexpected provider errors do not expose URL or request details")
+        let emptyProvider = try await AudioSourceFinder.discover(for: wish, allowsCellular: true, providers: [
+            .init(rank: 0, name: "Empty", lookup: { _, cellular in
+                precondition(cellular)
+                return nil
+            })
+        ])
+        verify(emptyProvider.candidates.isEmpty && emptyProvider.warnings.isEmpty,
+               "provider receives cellular consent and a healthy miss is not an error")
+        do {
+            _ = try await AudioSourceFinder.discover(for: wish, allowsCellular: false, providers: [
+                .init(rank: 0, name: "Offline", lookup: { _, _ in throw URLError(.timedOut) })
+            ])
+            fatalError("FAIL: total provider outage must throw")
+        } catch {
+            verify(error.localizedDescription.contains("-1001"), "network failure preserves only its safe error code")
+        }
+        let cancelled = Task {
+            try await AudioSourceFinder.discover(for: wish, allowsCellular: false, providers: [
+                .init(rank: 0, name: "Slow", lookup: { _, _ in
+                    try await Task.sleep(nanoseconds: 1_000_000_000)
+                    return archiveMatch
+                })
+            ])
+        }
+        cancelled.cancel()
+        do {
+            _ = try await cancelled.value
+            fatalError("FAIL: cancelled provider discovery returned a report")
+        } catch is CancellationError {
+            print("PASS: provider cancellation propagates")
+        }
         let partial = try AudioSourceFinder.catalogReport(from: [
             .init(rank: 0, provider: "Audius", candidate: nil, failure: "HTTP 429"),
             .init(rank: 1, provider: "Internet Archive", candidate: nil, failure: nil)
