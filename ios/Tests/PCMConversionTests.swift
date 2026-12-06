@@ -116,7 +116,7 @@ __STORAGE_PROBE__
         print("PASS: complete AAC recording converts through final partial block and EOF")
 
         let nativeM4A = folder.appendingPathComponent("native.m4a")
-        let cover = Data(base64Encoded: "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVQIHWP4z8DwHwAFgAI/ScLbtAAAAABJRU5ErkJggg==")!
+        let cover = Data(base64Encoded: "iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAIAAACQkWg2AAAAGUlEQVR4nGNUaDjBQApgIkn1qIZRDUNKAwB/VAGIltbA0QAAAABJRU5ErkJggg==")!
         try await ShelfM4AConversion.encode(converted, to: nativeM4A, expectedDuration: 2,
             title: "Été 夜", artist: "Artist", album: "Album", artwork: cover,
             progress: Progress())
@@ -141,6 +141,21 @@ __STORAGE_PROBE__
             preconditionFailure("Cancelled M4A conversion succeeded")
         } catch is CancellationError {}
         check(!fm.fileExists(atPath: cancelledM4A.path), "pre-cancelled M4A export creates no output")
+        let savedM4A = try Data(contentsOf: nativeM4A)
+        do {
+            try await ShelfM4AConversion.encode(converted, to: nativeM4A, expectedDuration: 2,
+                title: "Different", artist: "Artist", album: "", artwork: nil, progress: Progress())
+            preconditionFailure("M4A export overwrote an existing destination")
+        } catch let error as CocoaError where error.code == .fileWriteFileExists {}
+        let retainedM4A = try Data(contentsOf: nativeM4A)
+        check(retainedM4A == savedM4A, "M4A export protects existing audio")
+        let mismatchM4A = folder.appendingPathComponent("mismatch.m4a")
+        do {
+            try await ShelfM4AConversion.encode(converted, to: mismatchM4A, expectedDuration: 30,
+                title: "Title", artist: "Artist", album: "", artwork: nil, progress: Progress())
+            preconditionFailure("M4A export accepted a different recording duration")
+        } catch MusicLibraryError.recordingDurationMismatch {}
+        check(!fm.fileExists(atPath: mismatchM4A.path), "M4A duration rejection leaves no output")
         let storageInput = folder.appendingPathComponent("distinct-storage-probe.wav")
         try StorageProbe.writeStorageFailureProbe(to: storageInput)
         let storageAudio = try AVAudioFile(forReading: storageInput)
