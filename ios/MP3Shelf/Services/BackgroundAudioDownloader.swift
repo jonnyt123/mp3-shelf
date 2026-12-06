@@ -1011,6 +1011,24 @@ final class BackgroundAudioDownloader: NSObject, ObservableObject, URLSessionDow
                     try? fm.removeItem(at: stagedURL)
                 }
             } catch {
+                if let reason = AudioDownloadDiagnostics.stagedStorageFailureMessage(for: error),
+                   var current = tickets[ticket.id], current.status == .queued {
+                    // The audio already arrived. Keep its original staged bytes
+                    // and queued status so Finish saving or a relaunch retries
+                    // local processing, not a new provider request.
+                    current.failureReason = reason
+                    current.mayTryAnotherSource = false
+                    var updated = tickets
+                    updated[ticket.id] = current
+                    do {
+                        try BackgroundTicketManifestPolicy.write(Array(updated.values), to: manifestURL)
+                        tickets = updated
+                        revision += 1
+                    } catch {
+                        noteQueueWriteFailure(error, for: ticket.id)
+                    }
+                    continue
+                }
                 // Leave failed transfers retryable via the playlist's retry button.
                 if setFailed(ticket.id, reason: AudioDownloadDiagnostics.message(for: error),
                              allowAlternative: AudioDownloadDiagnostics.shouldTryAlternateSource(for: error)) {

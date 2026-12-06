@@ -323,6 +323,11 @@ enum SourceDiscoveryJobTests {
         verifyDiscovery(!AudioDownloadDiagnostics.shouldTryAlternateSource(for: libraryWriteFailure) &&
                         AudioDownloadDiagnostics.message(for: libraryWriteFailure).contains("library could not be saved"),
                         "failed library persistence cannot trigger another source download")
+        verifyDiscovery(AudioDownloadDiagnostics.stagedStorageFailureMessage(for: libraryWriteFailure) != nil &&
+                        AudioDownloadDiagnostics.stagedStorageFailureMessage(for: deniedRead) != nil &&
+                        AudioDownloadDiagnostics.stagedStorageFailureMessage(for: wrappedFullDisk) != nil &&
+                        AudioDownloadDiagnostics.stagedStorageFailureMessage(for: URLError(.timedOut)) == nil,
+                        "only local storage failures retain staged audio for another save")
         let libraryDiskFull = NSError(domain: PersistedLibrary.writeFailureDomain, code: 1,
             userInfo: [NSUnderlyingErrorKey: fullDisk])
         verifyDiscovery(AudioDownloadDiagnostics.message(for: libraryDiskFull).contains("Free storage"),

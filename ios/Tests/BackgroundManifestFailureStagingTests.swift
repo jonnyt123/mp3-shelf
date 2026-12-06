@@ -20,6 +20,17 @@ precondition(failure.contains("updatePending()\n        return true"))
 precondition(importer.contains("guard setFailed(ticket.id, reason: \"Audio already stored or could not be imported\") else { continue }"))
 precondition(importer.contains("if setFailed(ticket.id, reason: AudioDownloadDiagnostics.message(for: error),"))
 precondition(importer.contains("try? fm.removeItem(at: stagedURL)"))
+guard let storageStart = importer.range(of: "if let reason = AudioDownloadDiagnostics.stagedStorageFailureMessage(for: error)"),
+      let storageEnd = importer.range(of: "// Leave failed transfers retryable", range: storageStart.upperBound..<importer.endIndex) else {
+    fatalError("Storage recovery branch missing")
+}
+let storage = String(importer[storageStart.lowerBound..<storageEnd.lowerBound])
+precondition(storage.contains("current.status == .queued"))
+precondition(storage.contains("current.mayTryAnotherSource = false"))
+precondition(storage.contains("BackgroundTicketManifestPolicy.write"))
+precondition(storage.contains("continue"))
+precondition(!storage.contains("setFailed(") && !storage.contains("removeItem("),
+             "local storage failures must not retire the ticket or remove downloaded bytes")
 
 let fm = FileManager.default
 let root = fm.temporaryDirectory.appendingPathComponent("mp3-shelf-manifest-recovery-" + UUID().uuidString)

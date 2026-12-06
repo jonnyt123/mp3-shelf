@@ -57,6 +57,12 @@ enum AudioDownloadDiagnostics {
         return libraryWriteFailed ? "The music library could not be saved. Check local storage and retry; another source cannot fix this save failure." : nil
     }
 
+    /// A downloaded file can be saved again without another network request
+    /// when the failure is local storage rather than recording validation.
+    static func stagedStorageFailureMessage(for error: Error) -> String? {
+        storageMessage(error)
+    }
+
     static func shouldTryAlternateSource(for error: Error) -> Bool {
         // Another network download cannot resolve local disk/access failures.
         storageMessage(error) == nil
