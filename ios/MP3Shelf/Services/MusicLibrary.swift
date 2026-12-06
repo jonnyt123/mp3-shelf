@@ -985,6 +985,9 @@ final class MusicLibrary: ObservableObject {
         defer { endImportOperation() }
         var report = ImportReport()
         for source in urls {
+            // Give the main actor an opportunity to update the progress panel
+            // and handle cancellation between atomic per-recording imports.
+            await Task.yield()
             // Cancellation stops the batch before opening another Files provider.
             // Previously committed recordings remain intact.
             if Task.isCancelled {

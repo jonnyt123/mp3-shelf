@@ -528,7 +528,17 @@ enum AudioSourceFinder {
         // Catalog endpoints can return a login/error HTML page with HTTP 200.
         // Never feed such a response into recording discovery, even when the
         // server labels it application/json or omits Content-Type entirely.
-        let prefix = String(decoding: data.prefix(512), as: UTF8.self)
+        // Skip ASCII whitespace before taking the bounded inspection window.
+        // A BOM or a long blank prefix must not hide an HTML error response.
+        func isPadding(_ byte: UInt8) -> Bool {
+            byte == 0x20 || (0x09...0x0D).contains(byte)
+        }
+        var body = data.drop(while: isPadding)
+        if body.starts(with: [0xEF, 0xBB, 0xBF]) {
+            body = body.dropFirst(3).drop(while: isPadding)
+        }
+        guard !body.isEmpty else { throw SourceError.invalidResponse }
+        let prefix = String(decoding: body.prefix(512), as: UTF8.self)
             .trimmingCharacters(in: .whitespacesAndNewlines)
             .lowercased()
         if prefix.hasPrefix("<!doctype html") || prefix.hasPrefix("<html") ||

@@ -470,6 +470,23 @@ enum AudioSourceFinderTests {
         let catalogResponse = HTTPURLResponse(url: URL(string: "https://api.openverse.org/v1/audio/")!, statusCode: 200, httpVersion: nil, headerFields: ["Content-Type": "application/json"])!
         verify((try? AudioSourceFinder.validatedCatalogBody(catalogHTML, response: catalogResponse, maximumBytes: 1000)) == nil, "HTML masquerading as catalog JSON rejected")
         verify((try? AudioSourceFinder.validatedCatalogBody(Data("{}".utf8), response: catalogResponse, maximumBytes: 1000)) != nil, "valid nonempty catalog payload accepted")
+        let paddedHTML = Data((String(repeating: " ", count: 600) + "<HTML>error</HTML>").utf8)
+        let bomHTML = Data([0xEF, 0xBB, 0xBF]) + paddedHTML
+        let untypedCatalog = HTTPURLResponse(url: catalogResponse.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!
+        for response in [catalogResponse, untypedCatalog] {
+            verify((try? AudioSourceFinder.validatedCatalogBody(paddedHTML, response: response, maximumBytes: 1000)) == nil,
+                   "long whitespace cannot conceal HTML")
+            verify((try? AudioSourceFinder.validatedCatalogBody(bomHTML, response: response, maximumBytes: 1000)) == nil,
+                   "UTF-8 BOM cannot conceal HTML")
+            verify((try? AudioSourceFinder.validatedCatalogBody(Data(" \r\n\t".utf8), response: response, maximumBytes: 1000)) == nil,
+                   "whitespace-only catalog body is invalid")
+            let paddedJSON = Data([0xEF, 0xBB, 0xBF]) + Data("  {}".utf8)
+            verify((try? AudioSourceFinder.validatedCatalogBody(paddedJSON, response: response, maximumBytes: 1000)) == paddedJSON,
+                   "valid catalog bytes are not rewritten")
+        }
+        let rss = Data("<?xml version=\"1.0\"?><rss version=\"2.0\"/>".utf8)
+        verify((try? AudioSourceFinder.validatedCatalogBody(rss, response: untypedCatalog, maximumBytes: 1000)) == rss,
+               "RSS provider remains supported")
         let commonsUntimedWish = PlaylistWish(title: "The Song", artist: "The Artist", album: "", spotifyURL: nil, durationSeconds: nil)
         verify(AudioSourceFinder.commonsSearchComplete(Data(#"{"query":{"pages":{}}}"#.utf8)), "complete Commons inventory is eligible for evaluation")
         verify(!AudioSourceFinder.commonsSearchComplete(Data(#"{"continue":{"gsroffset":20},"query":{"pages":{}}}"#.utf8)), "uninspected Commons continuation prevents automatic selection")

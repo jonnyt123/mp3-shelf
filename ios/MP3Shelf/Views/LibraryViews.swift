@@ -15,6 +15,11 @@ struct LibraryView: View {
     @EnvironmentObject private var library: MusicLibrary
     @EnvironmentObject private var playback: PlaybackController
     @State private var showFilePicker = false
+    @State private var importInProgress = false
+
+    private var isAudioImportActive: Bool {
+        importInProgress || library.isImporting
+    }
     @State private var searchText: String = {
         #if DEBUG
         if ProcessInfo.processInfo.arguments.contains("--mp3shelf-snapshot-search") {
@@ -187,12 +192,35 @@ struct LibraryView: View {
         playback.play(first, queue: songs)
     }
 
+    @ViewBuilder private var importActivityPanel: some View {
+        if isAudioImportActive {
+            HStack(alignment: .top, spacing: 12) {
+                ProgressView().accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: 5) {
+                    Text("Adding audio to your library")
+                        .font(.headline)
+                        .foregroundStyle(.white)
+                    Text("Keep MP3 Shelf open while recordings are copied.")
+                        .font(.subheadline)
+                        .foregroundStyle(ShelfTheme.subdued)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(16)
+            .premiumCard(radius: 18)
+            .accessibilityElement(children: .combine)
+            .accessibilityAddTraits(.updatesFrequently)
+        }
+    }
+
     var body: some View {
         // Share one sorted, filtered snapshot across the count, rows and queue.
         // Recomputing `displayed` per row repeatedly scans large libraries.
         let visibleTracks = displayed
         return ScrollView {
             VStack(alignment: .leading, spacing: 26) {
+                importActivityPanel
                 if isSearching {
                     VStack(alignment: .leading, spacing: 15) {
                         Group {
@@ -343,6 +371,7 @@ struct LibraryView: View {
                         }
                         .buttonStyle(.plain)
                         .accessibilityHint("Choose existing audio files from your iPhone")
+                        .disabled(isAudioImportActive)
                     }
                 }
                 .padding(20)
@@ -515,14 +544,19 @@ struct LibraryView: View {
                 .contentShape(Rectangle())
                 .accessibilityLabel("Import audio files")
                 .accessibilityHint("Choose audio files stored on your iPhone")
-                .disabled(library.isImporting)
+                .disabled(isAudioImportActive)
             }
         }
         .fileImporter(isPresented: $showFilePicker, allowedContentTypes: [.audio],
                       allowsMultipleSelection: true) { result in
             switch result {
             case .success(let urls):
-                Task { message = await library.importAudio(urls: urls).description }
+                guard !isAudioImportActive, !urls.isEmpty else { return }
+                importInProgress = true
+                Task {
+                    defer { importInProgress = false }
+                    message = await library.importAudio(urls: urls).description
+                }
             case .failure(let error):
                 message = error.localizedDescription
             }
