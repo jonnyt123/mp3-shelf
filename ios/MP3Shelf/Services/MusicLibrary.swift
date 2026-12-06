@@ -1845,7 +1845,13 @@ final class MusicLibrary: ObservableObject {
                               "audio/x-wav": "wav", "audio/aiff": "aiff", "audio/x-aiff": "aiff"]
         guard (supported.contains(ext) || mimeExtensions[mime] != nil),
               !mime.contains("text/") && !mime.contains("html") else { throw MusicLibraryError.unsupportedFormat }
-        let actualExtension = supported.contains(ext) ? ext : (mimeExtensions[mime] ?? "mp3")
+        // URL and MIME labels are only hints. Detect the actual bytes before
+        // selecting a decoder, just as the persistent background queue does.
+        guard let detected = try DownloadedAudioSignature.identify(temporary),
+              supported.contains(detected.fileExtension) else {
+            throw MusicLibraryError.unsupportedFormat
+        }
+        let actualExtension = detected.fileExtension
         let filename = remoteURL.deletingPathExtension().lastPathComponent.removingPercentEncoding ?? "Downloaded audio"
         let staging = manager.temporaryDirectory.appendingPathComponent(UUID().uuidString + "." + actualExtension)
         try manager.moveItem(at: temporary, to: staging)

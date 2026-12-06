@@ -139,6 +139,14 @@ class ManualDownloadCancellationContract(unittest.TestCase):
         self.assertIn('supported.contains(finalExtension) ? finalExtension : requestedExtension', body)
         self.assertIn('mimeExtensions[mime] != nil', body)
 
+    def test_manual_staging_uses_detected_audio_container(self):
+        body = method_body()
+        self.assertIn("DownloadedAudioSignature.identify(temporary)", body)
+        self.assertIn("supported.contains(detected.fileExtension)", body)
+        self.assertIn("let actualExtension = detected.fileExtension", body)
+        self.assertLess(body.index("DownloadedAudioSignature.identify(temporary)"),
+                        body.index("manager.moveItem(at: temporary, to: staging)"))
+
     def test_no_cancellation_check_is_swallowed(self):
         body = method_body()
         self.assertNotRegex(body, r"try\?\s*Task\.checkCancellation\(\)")

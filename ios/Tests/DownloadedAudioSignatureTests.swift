@@ -12,6 +12,14 @@ enum DownloadedAudioSignatureTests {
         check(DownloadedAudioSignature.identify(prefix: mp4, fileSize: 40) == .m4a, "MP4/AAC download is not mislabeled MP3")
         let mp3: [UInt8] = [0xFF, 0xFB, 0x90, 0x64] + Array(repeating: 0, count: 20)
         check(DownloadedAudioSignature.identify(prefix: mp3, fileSize: 512) == .mp3, "MPEG Layer III is MP3")
+        check(DownloadedAudioSignature.identify(prefix: mp3, fileSize: 417) == .mp3, "complete MPEG1 frame accepted")
+        check(DownloadedAudioSignature.identify(prefix: mp3, fileSize: 416) == nil, "truncated MPEG1 frame rejected")
+        var freeBitrate = mp3
+        freeBitrate[2] = 0
+        check(DownloadedAudioSignature.identify(prefix: freeBitrate, fileSize: 512) == nil, "unverifiable free-bitrate frame rejected")
+        let mpeg2: [UInt8] = [0xFF, 0xF3, 0x80, 0] + Array(repeating: 0, count: 20)
+        check(DownloadedAudioSignature.identify(prefix: mpeg2, fileSize: 208) == .mp3, "complete MPEG2 frame accepted")
+        check(DownloadedAudioSignature.identify(prefix: mpeg2, fileSize: 207) == nil, "truncated MPEG2 frame rejected")
         let id3: [UInt8] = Array("ID3".utf8) + [4, 0, 0, 0, 0, 0, 0] + mp3
         check(DownloadedAudioSignature.identify(prefix: id3, fileSize: 512) == .mp3, "ID3-prefixed MP3 is supported")
         let adts: [UInt8] = [0xFF, 0xF1, 0x50, 0x80, 0x10, 0x1F, 0xFC] + Array(repeating: 0, count: 20)

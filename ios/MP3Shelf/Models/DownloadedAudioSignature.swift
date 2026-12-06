@@ -67,11 +67,21 @@ enum DownloadedAudioSignature {
                       Int64(frameLength) <= fileSize else { return nil }
                 return .aac
             }
-            // MPEG Layer III: reject reserved version, bitrate and sample rate.
-            if bytes[1] & 0xE6 == 0xE2,
-               bytes[1] & 0x18 != 0x08,
-               bytes[2] & 0xF0 != 0xF0,
-               bytes[2] & 0x0C != 0x0C { return .mp3 }
+            // MPEG Layer III: validate version, bitrate, sample rate and first frame extent.
+            if bytes[1] & 0xE6 == 0xE2 {
+                let version = (bytes[1] >> 3) & 0x03
+                let bitrateIndex = Int(bytes[2] >> 4)
+                let rateIndex = Int((bytes[2] >> 2) & 0x03)
+                guard version != 1, (1...14).contains(bitrateIndex), rateIndex < 3 else { return nil }
+                let rates = [44100, 48000, 32000]
+                let divisor = version == 3 ? 1 : version == 2 ? 2 : 4
+                let bitrates = version == 3 ? [0,32,40,48,56,64,80,96,112,128,160,192,224,256,320] : [0,8,16,24,32,40,48,56,64,80,96,112,128,144,160]
+                let sampleRate = rates[rateIndex] / divisor
+                let padding = Int((bytes[2] >> 1) & 1)
+                let frameLength = (version == 3 ? 144000 : 72000) * bitrates[bitrateIndex] / sampleRate + padding
+                guard frameLength > 4, Int64(frameLength) <= fileSize else { return nil }
+                return .mp3
+            }
         }
         return nil
     }
