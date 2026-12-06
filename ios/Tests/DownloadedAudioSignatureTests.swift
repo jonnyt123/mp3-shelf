@@ -14,8 +14,25 @@ enum DownloadedAudioSignatureTests {
         check(DownloadedAudioSignature.identify(prefix: mp3, fileSize: 512) == .mp3, "MPEG Layer III is MP3")
         let id3: [UInt8] = Array("ID3".utf8) + [4, 0, 0, 0, 0, 0, 0] + mp3
         check(DownloadedAudioSignature.identify(prefix: id3, fileSize: 512) == .mp3, "ID3-prefixed MP3 is supported")
-        let adts: [UInt8] = [0xFF, 0xF1, 0x50, 0x80] + Array(repeating: 0, count: 20)
+        let adts: [UInt8] = [0xFF, 0xF1, 0x50, 0x80, 0x10, 0x1F, 0xFC] + Array(repeating: 0, count: 20)
         check(DownloadedAudioSignature.identify(prefix: adts, fileSize: 128) == .aac, "AAC ADTS is detected")
+        for frequency in 0...15 {
+            var header = adts
+            header[2] = (header[2] & 0xC3) | UInt8(frequency << 2)
+            check((DownloadedAudioSignature.identify(prefix: header, fileSize: 128) == .aac) == (frequency <= 12), "ADTS sample rate index \(frequency)")
+        }
+        check(DownloadedAudioSignature.identify(prefix: adts, fileSize: 127) == nil, "ADTS frame cannot exceed completed file")
+        var emptyFrame = adts
+        emptyFrame[4] = 0
+        emptyFrame[5] = 0xFF
+        check(DownloadedAudioSignature.identify(prefix: emptyFrame, fileSize: 128) == nil, "ADTS header-only frame is rejected")
+        var crcFrame = adts
+        crcFrame[1] = 0xF0
+        crcFrame[4] = 1
+        crcFrame[5] = 0x3F
+        check(DownloadedAudioSignature.identify(prefix: crcFrame, fileSize: 128) == nil, "ADTS CRC frame must exceed nine-byte header")
+        crcFrame[5] = 0x5F
+        check(DownloadedAudioSignature.identify(prefix: crcFrame, fileSize: 128) == .aac, "ADTS CRC frame with payload remains eligible")
         check(DownloadedAudioSignature.identify(prefix: Array("RIFF".utf8) + [0, 0, 0, 64] + Array("WAVE".utf8), fileSize: 64) == .wav, "WAV is detected")
         check(DownloadedAudioSignature.identify(prefix: Array("FORM".utf8) + [0, 0, 0, 64] + Array("AIFC".utf8), fileSize: 64) == .aiff, "AIFF-C is detected")
         check(DownloadedAudioSignature.identify(prefix: Array("fLaC".utf8) + Array(repeating: 0, count: 20), fileSize: 128) == .flac, "FLAC is detected")

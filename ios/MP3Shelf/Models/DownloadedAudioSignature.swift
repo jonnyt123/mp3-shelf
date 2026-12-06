@@ -56,8 +56,17 @@ enum DownloadedAudioSignature {
             return tagSize + 10 + footer < fileSize ? .mp3 : nil
         }
         if bytes[0] == 0xFF {
-            // ADTS AAC: 12-bit sync, MPEG layer 00, valid frequency index.
-            if bytes[1] & 0xF6 == 0xF0 && bytes[2] & 0x3C != 0x3C { return .aac }
+            // ADTS AAC: validate the sample-rate index and first complete frame.
+            // The 13-bit frame length includes the 7-byte header (9 with CRC).
+            if bytes[1] & 0xF6 == 0xF0 {
+                let frequencyIndex = (bytes[2] & 0x3C) >> 2
+                let headerLength = bytes[1] & 0x01 == 0 ? 9 : 7
+                let frameLength = (Int(bytes[3] & 0x03) << 11) |
+                    (Int(bytes[4]) << 3) | (Int(bytes[5]) >> 5)
+                guard frequencyIndex <= 12, frameLength > headerLength,
+                      Int64(frameLength) <= fileSize else { return nil }
+                return .aac
+            }
             // MPEG Layer III: reject reserved version, bitrate and sample rate.
             if bytes[1] & 0xE6 == 0xE2,
                bytes[1] & 0x18 != 0x08,
