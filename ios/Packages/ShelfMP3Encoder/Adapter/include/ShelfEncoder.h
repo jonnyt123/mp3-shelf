@@ -13,4 +13,7 @@ enum { SHELF_OK, SHELF_INVALID, SHELF_IO, SHELF_ENCODER, SHELF_CANCELLED };
 int shelf_write_all(ShelfWrite write, void *context, const unsigned char *bytes, size_t count);
 int shelf_encode(const char *destination, int rate, int channels,
                  ShelfRead read, ShelfCancelled cancelled, void *context);
+/* Supported constant bitrate output settings: 128, 192, 256 or 320 kbps. */
+int shelf_encode_bitrate(const char *destination, int rate, int channels, int bitrate,
+                         ShelfRead read, ShelfCancelled cancelled, void *context);
 #endif

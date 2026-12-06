@@ -88,6 +88,16 @@ __STORAGE_PROBE__
         let converted = folder.appendingPathComponent("mono.mp3")
         try ShelfPCMConversion.encode(alias, to: converted, expectedDuration: 2, progress: Progress())
         try verifyMP3(converted, duration: 2, channels: 1)
+        var previousSize = 0
+        for bitrate in [128, 192, 256, 320] {
+            let output = folder.appendingPathComponent("rate-\(bitrate).mp3")
+            try ShelfPCMConversion.encode(alias, to: output, expectedDuration: 2,
+                                          progress: Progress(), bitrate: bitrate)
+            try verifyMP3(output, duration: 2, channels: 1)
+            let size = try Data(contentsOf: output).count
+            check(size > previousSize, "higher configured bitrate produces a larger complete MP3")
+            previousSize = size
+        }
         try verifyProofDecode(converted)
         print("PASS: complete AAC recording converts through final partial block and EOF")
         let storageInput = folder.appendingPathComponent("distinct-storage-probe.wav")

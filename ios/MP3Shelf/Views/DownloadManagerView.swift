@@ -64,6 +64,8 @@ struct DownloadManagerView: View {
     @EnvironmentObject private var library: MusicLibrary
     @State private var confirmClear = false
     @State private var selectedFilter: TransferFilter = .all
+    @AppStorage("mp3shelf.downloadMP3Bitrate") private var mp3Bitrate = 192
+    @AppStorage("mp3shelf.preserveDownloadedM4A") private var preserveM4A = false
 
     private var allTickets: [BackgroundAudioTicket] {
         transfers.ticketsForPlaylist()
@@ -111,6 +113,18 @@ struct DownloadManagerView: View {
                     Label("Manage Music Storage", systemImage: "externaldrive")
                 }
             } header: { Text("OVERVIEW") }
+            .listRowBackground(ShelfTheme.surface)
+
+            Section("AUDIO OUTPUT") {
+                Picker("MP3 conversion bitrate", selection: $mp3Bitrate) {
+                    ForEach([128, 192, 256, 320], id: \.self) { rate in
+                        Text("\(rate) kbps").tag(rate)
+                    }
+                }
+                Toggle("Keep original AAC / M4A", isOn: $preserveM4A)
+                Text("Applies when queued audio is processed. Existing MP3 files and verified private-worker originals are not re-encoded. A higher bitrate cannot restore quality lost in the source.")
+                    .font(.caption).foregroundStyle(ShelfTheme.subdued)
+            }
             .listRowBackground(ShelfTheme.surface)
 
             if !incompletePlaylists.isEmpty {

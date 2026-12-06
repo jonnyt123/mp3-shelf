@@ -19,8 +19,13 @@ static long file_write(void *context, const unsigned char *bytes, size_t count) 
 }
 int shelf_encode(const char *destination, int rate, int channels,
                  ShelfRead read, ShelfCancelled cancelled, void *context) {
+    return shelf_encode_bitrate(destination, rate, channels, 192, read, cancelled, context);
+}
+int shelf_encode_bitrate(const char *destination, int rate, int channels, int bitrate,
+                         ShelfRead read, ShelfCancelled cancelled, void *context) {
     if (!destination || !read || (channels != 1 && channels != 2) ||
-        (rate != 32000 && rate != 44100 && rate != 48000)) return SHELF_INVALID;
+        (rate != 32000 && rate != 44100 && rate != 48000) ||
+        (bitrate != 128 && bitrate != 192 && bitrate != 256 && bitrate != 320)) return SHELF_INVALID;
     if (cancelled && cancelled(context)) return SHELF_CANCELLED;
     lame_t encoder = lame_init();
     if (!encoder) return SHELF_ENCODER;
@@ -29,7 +34,7 @@ int shelf_encode(const char *destination, int rate, int channels,
     if (lame_set_in_samplerate(encoder, rate) < 0 ||
         lame_set_out_samplerate(encoder, rate) < 0 ||
         lame_set_num_channels(encoder, channels) < 0 ||
-        lame_set_brate(encoder, 192) < 0 || lame_set_quality(encoder, 2) < 0 ||
+        lame_set_brate(encoder, bitrate) < 0 || lame_set_quality(encoder, 2) < 0 ||
         lame_init_params(encoder) < 0) goto done;
     /* Exclusive creation: never truncate or append to an existing user file. */
     file = fopen(destination, "wbx");

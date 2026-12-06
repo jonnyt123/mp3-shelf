@@ -1416,6 +1416,9 @@ final class MusicLibrary: ObservableObject {
         let temporary = manager.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".mp3")
         defer { try? manager.removeItem(at: temporary) }
         var importURL = fileURL
+        let savedBitrate = UserDefaults.standard.integer(forKey: "mp3shelf.downloadMP3Bitrate")
+        let bitrate = [128, 192, 256, 320].contains(savedBitrate) ? savedBitrate : 192
+        let preserveM4A = UserDefaults.standard.bool(forKey: "mp3shelf.preserveDownloadedM4A")
         if preserveOriginalWorkerAudio {
             let ext = fileURL.pathExtension.lowercased()
             let valid: Bool
@@ -1425,10 +1428,14 @@ final class MusicLibrary: ObservableObject {
             default: valid = false
             }
             guard valid else { throw MusicLibraryError.unsupportedFormat }
+        } else if preserveM4A, fileURL.pathExtension.lowercased() == "m4a",
+                  try DownloadedAudioFormat.isAAC(fileURL) {
+            // A verified AAC/M4A source can be saved without a lossy re-encode.
         } else if try !DownloadedAudioFormat.isMP3(fileURL) {
             try await withTaskCancellationHandler(operation: {
                 try await Task.detached(priority: .utility) {
-                    try ShelfPCMConversion.encode(fileURL, to: temporary, expectedDuration: wish.durationSeconds, progress: conversionProgress)
+                    try ShelfPCMConversion.encode(fileURL, to: temporary, expectedDuration: wish.durationSeconds,
+                                                  progress: conversionProgress, bitrate: bitrate)
                 }.value
             }, onCancel: { conversionProgress.cancel() })
             guard try DownloadedAudioFormat.isMP3(temporary) else {
@@ -2256,7 +2263,9 @@ private final class ShelfPCMConversion {
         }
         self.buffer = buffer
     }
-    static func encode(_ source: URL, to destination: URL, expectedDuration: TimeInterval?, progress: Progress) throws {
+    static func encode(_ source: URL, to destination: URL, expectedDuration: TimeInterval?,
+                       progress: Progress, bitrate: Int = 192) throws {
+        guard [128, 192, 256, 320].contains(bitrate) else { throw MusicLibraryError.conversionUnsupportedFormat }
         guard !progress.isCancelled else { throw CancellationError() }
         let context = try ShelfPCMConversion(source, progress: progress)
         let format = context.file.processingFormat
@@ -2272,7 +2281,7 @@ private final class ShelfPCMConversion {
             throw MusicLibraryError.recordingDurationMismatch
         }
         let pointer = Unmanaged.passUnretained(context).toOpaque()
-        let result = shelf_encode(destination.path, Int32(format.sampleRate), Int32(format.channelCount),
+        let result = shelf_encode_bitrate(destination.path, Int32(format.sampleRate), Int32(format.channelCount), Int32(bitrate),
             { raw, output, capacity in
                 guard let raw, let output else { return -1 }
                 let state = Unmanaged<ShelfPCMConversion>.fromOpaque(raw).takeUnretainedValue()
