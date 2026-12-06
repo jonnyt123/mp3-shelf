@@ -254,6 +254,10 @@ final class SpotifyService: NSObject, ObservableObject {
     }
 
     func getTrackList(for playlist: SpotifyPlaylist) async throws -> [PlaylistWish] {
+        try await getTrackListReport(for: playlist).wishes
+    }
+
+    func getTrackListReport(for playlist: SpotifyPlaylist) async throws -> SpotifyTrackImportReport {
         guard token != nil else { throw SpotifyError.notConnected }
         let generation = authorizationGeneration
         // Playlist IDs are opaque Spotify base62 identifiers, never URL paths.
@@ -264,6 +268,7 @@ final class SpotifyService: NSObject, ObservableObject {
         }
         var next: URL? = URL(string: "https://api.spotify.com/v1/playlists/\(playlist.id)/items?limit=50")
         var wishes: [PlaylistWish] = []
+        var rawEntryCount = 0
         var visitedPages = Set<URL>()
         while let url = next {
             guard visitedPages.insert(url).inserted, visitedPages.count <= 500 else {
@@ -272,6 +277,7 @@ final class SpotifyService: NSObject, ObservableObject {
             let page: SpotifyPage<SpotifyPlaylistItem> = try await request(url)
             try Task.checkCancellation()
             guard generation == authorizationGeneration, token != nil else { throw SpotifyError.notConnected }
+            rawEntryCount += page.rawItemCount
             for entry in page.items {
                 // The newer "item" envelope can be a podcast episode or a
                 // redacted track even when a usable legacy "track" envelope
@@ -304,8 +310,13 @@ final class SpotifyService: NSObject, ObservableObject {
         }
         try Task.checkCancellation()
         guard generation == authorizationGeneration, token != nil else { throw SpotifyError.notConnected }
-        if wishes.isEmpty { throw SpotifyError.api("No usable songs were returned. Spotify currently limits playlist access to playlists you own or collaborate on.") }
-        return wishes
+        if wishes.isEmpty {
+            if rawEntryCount > 0 {
+                throw SpotifyError.api("This playlist contains no supported songs. Local Spotify files, podcasts and entries missing usable recording metadata cannot be imported automatically.")
+            }
+            throw SpotifyError.api("No songs were returned. The playlist may be empty or inaccessible.")
+        }
+        return SpotifyTrackImportReport(wishes: wishes, rawEntryCount: rawEntryCount)
     }
 
     private static func isValidPlaylistID(_ id: String) -> Bool {
@@ -688,6 +699,13 @@ struct SpotifyPlaylist: Identifiable, Decodable {
     let name: String
     let external_urls: SpotifyURLContainer?
 }
+struct SpotifyTrackImportReport: Sendable {
+    let wishes: [PlaylistWish]
+    let rawEntryCount: Int
+
+    var skippedEntryCount: Int { rawEntryCount - wishes.count }
+}
+
 struct SpotifyURLContainer: Decodable { let spotify: String? }
 private struct SpotifyPage<T: Decodable>: Decodable {
     let items: [T]

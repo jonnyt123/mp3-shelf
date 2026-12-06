@@ -9,6 +9,7 @@ struct SpotifyConnectView: View {
     @State private var resolvingLink = false
     @State private var selectedPlaylistID: UUID?
     @State private var showDownloadDashboard = false
+    @State private var skippedEntryCount = 0
 
     var body: some View {
         Form {
@@ -77,7 +78,7 @@ struct SpotifyConnectView: View {
                                     Task { await importPlaylist(playlist) }
                                 }
                                 .buttonStyle(.borderedProminent).tint(ShelfTheme.accent)
-                                .disabled(importingID != nil)
+                                .disabled(importingID != nil || resolvingLink)
                                 if let link = SpotifyPlaylistLinks.canonicalURL(forID: playlist.id), let url = URL(string: link) {
                                     Link("Open in Spotify", destination: url).font(.caption)
                                 }
@@ -104,6 +105,19 @@ struct SpotifyConnectView: View {
         .navigationDestination(isPresented: $showDownloadDashboard) {
             if let selectedPlaylistID {
                 PlaylistDetailView(playlistID: selectedPlaylistID)
+                    .safeAreaInset(edge: .top, spacing: 0) {
+                        if skippedEntryCount > 0 {
+                            Label("\(skippedEntryCount) unsupported or unavailable playlist entries were skipped during import.",
+                                  systemImage: "info.circle")
+                                .font(.footnote)
+                                .foregroundStyle(.primary)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .padding(.horizontal, 16)
+                                .padding(.vertical, 8)
+                                .background(.regularMaterial)
+                                .accessibilityElement(children: .combine)
+                        }
+                    }
             }
         }
         .onChange(of: spotify.message) { _, new in
@@ -132,11 +146,12 @@ struct SpotifyConnectView: View {
     }
 
     private func importPlaylist(_ list: SpotifyPlaylist) async {
+        guard importingID == nil else { return }
         importingID = list.id
         defer { importingID = nil }
         do {
-            let wishes = try await spotify.getTrackList(for: list)
-            let report = library.importPlaylist(wishes: wishes, name: list.name,
+            let imported = try await spotify.getTrackListReport(for: list)
+            let report = library.importPlaylist(wishes: imported.wishes, name: list.name,
                 sourceURL: SpotifyPlaylistLinks.canonicalURL(forID: list.id))
             if report.missing > 0 && library.discoveryJob(for: report.playlistID) == nil {
                 // First-time import queues everything. Existing Spotify links
@@ -144,6 +159,7 @@ struct SpotifyConnectView: View {
                 // starting a full new search of previously unavailable songs.
                 library.startAutomaticDownloads(for: report.playlistID)
             }
+            skippedEntryCount = imported.skippedEntryCount
             selectedPlaylistID = report.playlistID
             // A successful import immediately opens the actual song-by-song
             // view. No second tap or dismissing a success alert is required.

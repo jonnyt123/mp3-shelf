@@ -26,6 +26,12 @@ enum SpotifyPaginationSlotTests {
             fatalError("Production Spotify track link guard not found")
         }
         let trackLinkGuard = String(source[trackLinkStart.lowerBound..<trackLinkEnd.lowerBound])
+        guard let reportStart = source.range(of: "struct SpotifyTrackImportReport: Sendable {"),
+              reportStart.lowerBound < urlType.lowerBound else {
+            fatalError("Production Spotify import report not found")
+        }
+        let reportType = "struct PlaylistWish: Sendable { let title: String }\n" +
+            String(source[reportStart.lowerBound..<urlType.lowerBound])
         let decoder = String(source[urlType]) + "\n" +
             String(source[start.lowerBound..<typesEnd.lowerBound])
             .replacingOccurrences(of: "private struct SpotifyPage", with: "struct SpotifyPage")
@@ -157,6 +163,13 @@ enum SpotifyPaginationSlotTests {
               "unsupported local entries retain all server cursor slots")
         check(localCases.items.compactMap(\.usableRecording).map(\.name) == ["Remote", "Remote Fallback", "Remote"],
               "local flags and URIs fail closed; valid fallback and repeated remote entries survive in order")
+        let importReport = SpotifyTrackImportReport(
+            wishes: localCases.items.compactMap(\.usableRecording).map { PlaylistWish(title: $0.name) },
+            rawEntryCount: localCases.rawItemCount)
+        check(importReport.skippedEntryCount == 5 && importReport.wishes.count == 3,
+              "import report counts skipped local/malformed slots without deduplicating repeated songs")
+        let allSupported = SpotifyTrackImportReport(wishes: [PlaylistWish(title: "Remote")], rawEntryCount: 1)
+        check(allSupported.skippedEntryCount == 0, "fully supported playlist has no skipped-entry warning")
         let currentPage = URL(string: "https://api.spotify.com/v1/playlists/123/items?limit=50")!
         let followingPage = "?limit=50&offset=50"
         // Cursor security and progress: never send a bearer token to another
@@ -240,7 +253,7 @@ enum SpotifyPaginationSlotTests {
         let temp = FileManager.default.temporaryDirectory
             .appendingPathComponent("spotify-page-\(UUID().uuidString).swift")
         defer { try? FileManager.default.removeItem(at: temp) }
-        try (decoder + "\n" + paginationGuard + "\n" + trackLinkGuard + "\n" + fixture).write(to: temp, atomically: true, encoding: .utf8)
+        try (decoder + "\n" + paginationGuard + "\n" + trackLinkGuard + "\n" + reportType + "\n" + fixture).write(to: temp, atomically: true, encoding: .utf8)
         let task = Process()
         task.executableURL = URL(fileURLWithPath: "/usr/bin/env")
         task.arguments = ["swift", temp.path]
