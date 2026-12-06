@@ -1469,11 +1469,14 @@ extension AudioSourceFinder {
 
     static func nextAlternative(to currentURL: URL, from remaining: [AudioCatalogMatch], at date: Date = .now)
         -> (source: AudioCatalogMatch, remaining: [AudioCatalogMatch])? {
-        guard let index = remaining.firstIndex(where: {
-            $0.downloadURL != currentURL && $0.downloadURL.scheme?.lowercased() == "https" &&
-                !AudioSourceLinks.hasExpired($0.downloadURL, at: date)
-        }) else { return nil }
-        return (remaining[index], Array(remaining.dropFirst(index + 1)))
+        var seen: Set<URL> = [currentURL]
+        let eligible = remaining.filter {
+            $0.downloadURL.scheme?.lowercased() == "https" &&
+                !AudioSourceLinks.hasExpired($0.downloadURL, at: date) &&
+                seen.insert($0.downloadURL).inserted
+        }
+        guard let next = eligible.first else { return nil }
+        return (next, Array(eligible.dropFirst()))
     }
 
     static func discover(for wish: PlaylistWish,

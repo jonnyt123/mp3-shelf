@@ -984,6 +984,22 @@ enum AudioSourceFinderTests {
             to: firstSource.downloadURL, from: [expiredAAC, secondSource], at: Date(timeIntervalSince1970: 100))
         verify(freshFallback?.source == secondSource && freshFallback?.remaining.isEmpty == true,
                "a signed backup that expires by the scheduled start is skipped")
+        let thirdSource = AudioCatalogMatch(
+            downloadURL: URL(string: "https://third.example/song.mp3")!,
+            itemURL: firstSource.itemURL, licenseURL: firstSource.licenseURL,
+            sourceName: "Third verified provider")
+        let insecureSource = AudioCatalogMatch(
+            downloadURL: URL(string: "http://insecure.example/song.mp3")!,
+            itemURL: firstSource.itemURL, licenseURL: nil, sourceName: "Insecure")
+        let restoredFallback = AudioSourceFinder.nextAlternative(to: firstSource.downloadURL,
+            from: [duplicateFirst, secondSource, duplicateFirst, secondSource, expiredAAC,
+                   insecureSource, thirdSource, secondSource], at: Date(timeIntervalSince1970: 100))
+        verify(restoredFallback?.source == secondSource && restoredFallback?.remaining == [thirdSource],
+               "persisted duplicate, expired and insecure alternatives cannot reenter the fallback chain")
+        let finalFallback = AudioSourceFinder.nextAlternative(to: secondSource.downloadURL,
+            from: restoredFallback?.remaining ?? [])
+        verify(finalFallback?.source == thirdSource && finalFallback?.remaining.isEmpty == true,
+               "fallback advances exactly once per distinct usable URL")
         let serializedSources = try? JSONEncoder().encode(deduped)
         let restoredSources = serializedSources.flatMap {
             try? JSONDecoder().decode([AudioCatalogMatch].self, from: $0)
