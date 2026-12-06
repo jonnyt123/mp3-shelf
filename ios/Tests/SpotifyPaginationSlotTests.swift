@@ -30,7 +30,7 @@ enum SpotifyPaginationSlotTests {
               reportStart.lowerBound < urlType.lowerBound else {
             fatalError("Production Spotify import report not found")
         }
-        let reportType = "struct PlaylistWish: Sendable { let title: String }\n" +
+        let reportType = "struct PlaylistWish: Sendable { let id = UUID(); let title: String }\n" +
             String(source[reportStart.lowerBound..<urlType.lowerBound])
         let decoder = String(source[urlType]) + "\n" +
             String(source[start.lowerBound..<typesEnd.lowerBound])
@@ -170,6 +170,14 @@ enum SpotifyPaginationSlotTests {
               "import report counts skipped local/malformed slots without deduplicating repeated songs")
         let allSupported = SpotifyTrackImportReport(wishes: [PlaylistWish(title: "Remote")], rawEntryCount: 1)
         check(allSupported.skippedEntryCount == 0, "fully supported playlist has no skipped-entry warning")
+        let occurrences = importReport.wishes
+        check(importReport.selectedWishes(excluding: []).map(\.id) == occurrences.map(\.id),
+              "selecting all retains source order")
+        check(importReport.selectedWishes(excluding: [occurrences[0].id]).map(\.id) ==
+              Array(occurrences.dropFirst()).map(\.id),
+              "excluding one occurrence preserves a later repeated song")
+        check(importReport.selectedWishes(excluding: Set(occurrences.map(\.id))).isEmpty,
+              "deselecting every occurrence yields an empty selection")
         let currentPage = URL(string: "https://api.spotify.com/v1/playlists/123/items?limit=50")!
         let followingPage = "?limit=50&offset=50"
         // Cursor security and progress: never send a bearer token to another

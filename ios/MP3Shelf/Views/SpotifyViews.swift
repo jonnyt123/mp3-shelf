@@ -10,6 +10,8 @@ struct SpotifyConnectView: View {
     @State private var selectedPlaylistID: UUID?
     @State private var showDownloadDashboard = false
     @State private var skippedEntryCount = 0
+    @State private var preview: SpotifyPlaylistPreview?
+    @State private var openAfterPreview = false
 
     var body: some View {
         Form {
@@ -61,6 +63,11 @@ struct SpotifyConnectView: View {
                     .buttonStyle(.borderedProminent)
                     .disabled(resolvingLink || importingID != nil ||
                         SpotifyPlaylistLinks.playlistID(from: playlistLink) == nil)
+                    Button("Preview & Select Songs") {
+                        Task { await importFromLink(previewOnly: true) }
+                    }
+                    .disabled(resolvingLink || importingID != nil ||
+                        SpotifyPlaylistLinks.playlistID(from: playlistLink) == nil)
                     Text("Reads this playlist through Spotify, then searches public audio catalogs for matching files. Only playlists you own or collaborate on are readable in current Spotify Development Mode.")
                         .font(.caption).foregroundStyle(ShelfTheme.subdued)
                 }
@@ -83,6 +90,11 @@ struct SpotifyConnectView: View {
                                     Link("Open in Spotify", destination: url).font(.caption)
                                 }
                             }
+                            Button("Preview & Select Songs") {
+                                Task { await importPlaylist(playlist, previewOnly: true) }
+                            }
+                            .buttonStyle(.borderless)
+                            .disabled(importingID != nil || resolvingLink)
                         }
                         .padding(.vertical, 4)
                     }
@@ -120,6 +132,22 @@ struct SpotifyConnectView: View {
                     }
             }
         }
+        .sheet(item: $preview, onDismiss: {
+            if openAfterPreview {
+                openAfterPreview = false
+                showDownloadDashboard = true
+            }
+        }) { snapshot in
+            SpotifyPlaylistPreviewView(snapshot: snapshot) { selected in
+                guard spotify.isConnected else { return "Connect to Spotify again before importing." }
+                if let error = savePlaylist(snapshot.playlist, imported: snapshot.report,
+                                            selected: selected, fromPreview: true) {
+                    return error
+                }
+                preview = nil
+                return nil
+            }
+        }
         .onChange(of: spotify.message) { _, new in
             if let new { notice = new; spotify.message = nil }
         }
@@ -128,13 +156,13 @@ struct SpotifyConnectView: View {
         } message: { Text(notice ?? "") }
     }
 
-    private func importFromLink() async {
+    private func importFromLink(previewOnly: Bool = false) async {
         guard !resolvingLink && importingID == nil else { return }
         resolvingLink = true
         defer { resolvingLink = false }
         do {
             let selected = try await spotify.playlistFromLink(playlistLink)
-            await importPlaylist(selected)
+            await importPlaylist(selected, previewOnly: previewOnly)
         } catch {
             notice = error.localizedDescription
         }
@@ -145,25 +173,129 @@ struct SpotifyConnectView: View {
         catch { notice = error.localizedDescription }
     }
 
-    private func importPlaylist(_ list: SpotifyPlaylist) async {
+    private func importPlaylist(_ list: SpotifyPlaylist, previewOnly: Bool = false) async {
         guard importingID == nil else { return }
         importingID = list.id
         defer { importingID = nil }
         do {
             let imported = try await spotify.getTrackListReport(for: list)
-            let report = library.importPlaylist(wishes: imported.wishes, name: list.name,
-                sourceURL: SpotifyPlaylistLinks.canonicalURL(forID: list.id))
-            if report.missing > 0 && library.discoveryJob(for: report.playlistID) == nil {
-                // First-time import queues everything. Existing Spotify links
-                // are synced incrementally inside MusicLibrary instead of
-                // starting a full new search of previously unavailable songs.
-                library.startAutomaticDownloads(for: report.playlistID)
+            if previewOnly {
+                preview = SpotifyPlaylistPreview(playlist: list, report: imported)
+            } else if let error = savePlaylist(list, imported: imported, selected: imported.wishes,
+                                               fromPreview: false) {
+                notice = error
             }
-            skippedEntryCount = imported.skippedEntryCount
-            selectedPlaylistID = report.playlistID
-            // A successful import immediately opens the actual song-by-song
-            // view. No second tap or dismissing a success alert is required.
-            showDownloadDashboard = true
         } catch { notice = error.localizedDescription }
+    }
+
+    private func savePlaylist(_ list: SpotifyPlaylist, imported: SpotifyTrackImportReport,
+                              selected: [PlaylistWish], fromPreview: Bool) -> String? {
+        guard !selected.isEmpty else { return "Choose at least one song." }
+        let partial = selected.count != imported.wishes.count
+        // A subset must not replace or synchronize the full Spotify playlist.
+        let report = library.importPlaylist(wishes: selected,
+            name: partial ? "\(list.name) (Selection)" : list.name,
+            sourceURL: partial ? nil : SpotifyPlaylistLinks.canonicalURL(forID: list.id))
+        guard library.playlists.contains(where: { $0.id == report.playlistID }),
+              library.libraryStorageError == nil else {
+            return library.libraryStorageError ?? "Could not save this playlist. Your existing library was preserved."
+        }
+        if report.missing > 0 && library.discoveryJob(for: report.playlistID) == nil {
+            library.startAutomaticDownloads(for: report.playlistID)
+        }
+        skippedEntryCount = imported.skippedEntryCount
+        selectedPlaylistID = report.playlistID
+        if fromPreview { openAfterPreview = true }
+        else { showDownloadDashboard = true }
+        return nil
+    }
+}
+
+private struct SpotifyPlaylistPreview: Identifiable {
+    var id: String { playlist.id }
+    let playlist: SpotifyPlaylist
+    let report: SpotifyTrackImportReport
+}
+
+private struct SpotifyPlaylistPreviewView: View {
+    @EnvironmentObject private var library: MusicLibrary
+    @Environment(\.dismiss) private var dismiss
+    let snapshot: SpotifyPlaylistPreview
+    let onImport: ([PlaylistWish]) -> String?
+    @State private var excluded: Set<UUID> = []
+    @State private var errorMessage: String?
+
+    private var selectedCount: Int { snapshot.report.wishes.count - excluded.count }
+
+    var body: some View {
+        NavigationStack {
+            List {
+                Section {
+                    Text(snapshot.playlist.name).font(.headline)
+                    Text("\(selectedCount) of \(snapshot.report.wishes.count) songs selected")
+                        .foregroundStyle(.secondary)
+                    if snapshot.report.skippedEntryCount > 0 {
+                        Label("\(snapshot.report.skippedEntryCount) unsupported or unavailable entries omitted",
+                              systemImage: "info.circle")
+                            .font(.footnote)
+                    }
+                    HStack {
+                        Button("Select All") { excluded.removeAll() }
+                            .buttonStyle(.borderless)
+                        Spacer()
+                        Button("Deselect All") { excluded = Set(snapshot.report.wishes.map(\.id)) }
+                            .buttonStyle(.borderless)
+                    }
+                    Text("A partial selection creates a separate local playlist. Your original Spotify playlist is not replaced.")
+                        .font(.footnote).foregroundStyle(.secondary)
+                }
+                Section("Songs in playlist order") {
+                    ForEach(snapshot.report.wishes) { wish in
+                        Button {
+                            if excluded.contains(wish.id) { excluded.remove(wish.id) }
+                            else { excluded.insert(wish.id) }
+                        } label: {
+                            HStack(spacing: 12) {
+                                Image(systemName: excluded.contains(wish.id) ? "circle" : "checkmark.circle.fill")
+                                    .foregroundStyle(.tint)
+                                    .accessibilityHidden(true)
+                                VStack(alignment: .leading, spacing: 3) {
+                                    Text(wish.title).foregroundStyle(.primary)
+                                    Text(wish.artist).font(.caption).foregroundStyle(.secondary)
+                                    if !wish.album.isEmpty {
+                                        Text(wish.album).font(.caption2).foregroundStyle(.secondary)
+                                    }
+                                }
+                                Spacer(minLength: 4)
+                                if library.hasOfflineRecording(matching: wish) {
+                                    Label("Saved", systemImage: "checkmark")
+                                        .font(.caption).foregroundStyle(.secondary)
+                                }
+                            }
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityValue(excluded.contains(wish.id) ? "Not selected" : "Selected")
+                    }
+                }
+            }
+            .navigationTitle("Review Playlist")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Cancel") { dismiss() }
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Save & Download") {
+                        errorMessage = onImport(snapshot.report.selectedWishes(excluding: excluded))
+                    }
+                    .disabled(selectedCount == 0)
+                }
+            }
+            .alert("Could Not Import", isPresented: Binding(get: { errorMessage != nil },
+                set: { if !$0 { errorMessage = nil } })) {
+                Button("OK", role: .cancel) { errorMessage = nil }
+            } message: { Text(errorMessage ?? "") }
+        }
     }
 }

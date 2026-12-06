@@ -704,6 +704,10 @@ struct SpotifyTrackImportReport: Sendable {
     let rawEntryCount: Int
 
     var skippedEntryCount: Int { rawEntryCount - wishes.count }
+
+    func selectedWishes(excluding excluded: Set<UUID>) -> [PlaylistWish] {
+        wishes.filter { !excluded.contains($0.id) }
+    }
 }
 
 struct SpotifyURLContainer: Decodable { let spotify: String? }
