@@ -12,7 +12,9 @@ let required = [
     "let remaining = state.file.length - state.file.framePosition",
     "guard remaining > 0 else { return 0 }",
     "AVAudioFrameCount(min(Int64(capacity), remaining))",
-    "if buffer.frameLength == 0 { return 0 }"
+    "guard buffer.frameLength > 0 else { return -1 }",
+    "progress.totalUnitCount = context.file.length",
+    "state.progress.completedUnitCount = min(state.file.framePosition, state.progress.totalUnitCount)"
 ]
 for token in required {
     precondition(converter.contains(token), "Missing production EOF safeguard: \(token)")

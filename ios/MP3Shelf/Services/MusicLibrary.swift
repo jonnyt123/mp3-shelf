@@ -2299,8 +2299,11 @@ private final class ShelfPCMConversion {
            !RecordingDurationPolicy.agrees(measured: duration, expected: expectedDuration) {
             throw MusicLibraryError.recordingDurationMismatch
         }
+        progress.totalUnitCount = context.file.length
+        progress.completedUnitCount = 0
         let pointer = Unmanaged.passUnretained(context).toOpaque()
-        let result = shelf_encode_bitrate(destination.path, Int32(format.sampleRate), Int32(format.channelCount), Int32(bitrate),
+        var storageError: Int32 = 0
+        let result = shelf_encode_bitrate_with_error(destination.path, Int32(format.sampleRate), Int32(format.channelCount), Int32(bitrate),
             { raw, output, capacity in
                 guard let raw, let output else { return -1 }
                 let state = Unmanaged<ShelfPCMConversion>.fromOpaque(raw).takeUnretainedValue()
@@ -2313,18 +2316,27 @@ private final class ShelfPCMConversion {
                 do {
                     try state.file.read(into: buffer,
                         frameCount: AVAudioFrameCount(min(Int64(capacity), remaining)))
-                    if buffer.frameLength == 0 { return 0 }
+                    // A zero-frame read before the advertised end is not EOF.
+                    // Do not flush and publish a silently shortened recording.
+                    guard buffer.frameLength > 0 else { return -1 }
                     guard let data = buffer.int16ChannelData else { return -1 }
                     output.update(from: data.pointee,
                         count: Int(buffer.frameLength * buffer.format.channelCount))
+                    state.progress.completedUnitCount = min(state.file.framePosition, state.progress.totalUnitCount)
                     return Int(buffer.frameLength)
                 } catch { state.readError = error; return -1 }
             }, { raw in
                 guard let raw else { return 1 }
                 return Unmanaged<ShelfPCMConversion>.fromOpaque(raw).takeUnretainedValue().progress.isCancelled ? 1 : 0
-            }, pointer)
+            }, pointer, &storageError)
         if result == SHELF_CANCELLED { throw CancellationError() }
         if let error = context.readError { throw error }
+        if storageError != 0 {
+            throw NSError(domain: "MP3Shelf.EncoderStorage", code: 1, userInfo: [
+                NSLocalizedDescriptionKey: "The converted audio could not be written to local storage.",
+                NSUnderlyingErrorKey: NSError(domain: NSPOSIXErrorDomain, code: Int(storageError))
+            ])
+        }
         guard result == SHELF_OK else { throw MusicLibraryError.downloadFailed }
     }
 }

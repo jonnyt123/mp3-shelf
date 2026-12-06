@@ -328,6 +328,16 @@ enum SourceDiscoveryJobTests {
                         AudioDownloadDiagnostics.stagedStorageFailureMessage(for: wrappedFullDisk) != nil &&
                         AudioDownloadDiagnostics.stagedStorageFailureMessage(for: URLError(.timedOut)) == nil,
                         "only local storage failures retain staged audio for another save")
+        let encoderDiskFull = NSError(domain: "MP3Shelf.EncoderStorage", code: 1,
+            userInfo: [NSUnderlyingErrorKey: NSError(domain: NSPOSIXErrorDomain, code: Int(POSIXErrorCode.ENOSPC.rawValue))])
+        verifyDiscovery(AudioDownloadDiagnostics.stagedStorageFailureMessage(for: encoderDiskFull)?.contains("Free storage") == true &&
+                        !AudioDownloadDiagnostics.shouldTryAlternateSource(for: encoderDiskFull),
+                        "encoder disk-full errors retain the downloaded original")
+        let encoderOther = NSError(domain: "MP3Shelf.EncoderStorage", code: 1,
+            userInfo: [NSUnderlyingErrorKey: NSError(domain: NSPOSIXErrorDomain, code: Int(POSIXErrorCode.EIO.rawValue))])
+        verifyDiscovery(AudioDownloadDiagnostics.stagedStorageFailureMessage(for: encoderOther) != nil &&
+                        !AudioDownloadDiagnostics.shouldTryAlternateSource(for: encoderOther),
+                        "other encoder destination write failures also retain staged audio")
         let libraryDiskFull = NSError(domain: PersistedLibrary.writeFailureDomain, code: 1,
             userInfo: [NSUnderlyingErrorKey: fullDisk])
         verifyDiscovery(AudioDownloadDiagnostics.message(for: libraryDiskFull).contains("Free storage"),

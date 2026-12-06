@@ -16,4 +16,9 @@ int shelf_encode(const char *destination, int rate, int channels,
 /* Supported constant bitrate output settings: 128, 192, 256 or 320 kbps. */
 int shelf_encode_bitrate(const char *destination, int rate, int channels, int bitrate,
                          ShelfRead read, ShelfCancelled cancelled, void *context);
+/* Reports destination open/write/flush/close errno separately from PCM read failures.
+   On success or non-storage failure, storage_error is zero. */
+int shelf_encode_bitrate_with_error(const char *destination, int rate, int channels, int bitrate,
+                                    ShelfRead read, ShelfCancelled cancelled, void *context,
+                                    int *storage_error);
 #endif
