@@ -266,11 +266,9 @@ final class PlaybackController: NSObject, ObservableObject {
 
     private func advance(automatically: Bool, crossfading: Bool = false) {
         guard let library else { return }
-        if automatically && repeatMode == .one {
-            seek(to: 0)
-            resume()
-            return
-        }
+        // Resolve Repeat One through the same availability-aware queue as
+        // every other transition. A deleted current recording can still have
+        // an open player, but must advance to a surviving recording or stop.
         var nextOrder = playbackOrder
         nextOrder.retainAvailable(Set(library.tracks.map(\.id)))
         guard let nextID = nextOrder.next(automatic: automatically, loop: loopMode),

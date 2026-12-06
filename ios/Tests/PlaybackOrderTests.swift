@@ -282,6 +282,22 @@ struct PlaybackOrderTests {
         order.retainAvailable(Set([songs[1]]))
         assert(!order.canAdvanceAutomatically(loop: .all))
 
+        // Repeat One is a preference, not permission to resurrect deleted audio.
+        // The controller must resolve automatic completion through this state
+        // machine before deciding whether to restart the current recording.
+        for shuffled in [false, true] {
+            order.reset(queue: [songs[0], songs[1]], current: songs[0], shuffled: shuffled)
+            assert(order.next(automatic: true, loop: .one) == songs[0])
+            order.retainAvailable(Set([songs[1]]))
+            assert(order.upcomingIDs(limit: 1, loop: .one) == [songs[1]])
+            assert(order.next(automatic: true, loop: .one) == songs[1])
+            assert(order.queueIDs == [songs[1]])
+            assert(order.next(automatic: true, loop: .one) == songs[1])
+            order.retainAvailable([])
+            assert(order.next(automatic: true, loop: .one) == nil)
+            assert(order.currentID == nil && order.queueIDs.isEmpty)
+        }
+
         // A single shuffled recording repeats without creating a pending cycle.
         order.reset(queue: [songs[0]], current: songs[0], shuffled: true)
         for _ in 0..<100 {
