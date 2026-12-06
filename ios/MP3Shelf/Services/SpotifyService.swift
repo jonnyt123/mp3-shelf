@@ -246,6 +246,7 @@ final class SpotifyService: NSObject, ObservableObject {
         guard generation == authorizationGeneration, token != nil else {
             throw SpotifyError.notConnected
         }
+        try Self.validatePlaylistResponse(playlist, requestedID: identifier)
         return playlist
     }
 
@@ -309,6 +310,21 @@ final class SpotifyService: NSObject, ObservableObject {
         guard generation == authorizationGeneration, token != nil else { throw SpotifyError.notConnected }
         if wishes.isEmpty { throw SpotifyError.api("No usable songs were returned. Spotify currently limits playlist access to playlists you own or collaborate on.") }
         return wishes
+    }
+
+    static func validatePlaylistResponse(_ playlist: SpotifyPlaylist, requestedID: String) throws {
+        guard playlist.id == requestedID,
+              !playlist.name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+            throw SpotifyError.api("Spotify returned playlist metadata that does not match the requested playlist.")
+        }
+    }
+
+    static func tokenFormBody(_ fields: [String: String]) -> Data? {
+        var body = URLComponents()
+        body.queryItems = fields.sorted(by: { $0.key < $1.key }).map { URLQueryItem(name: $0.key, value: $0.value) }
+        // URLComponents encodes URI queries, not HTML forms: literal '+'
+        // must be escaped so a form decoder cannot convert it into a space.
+        return body.percentEncodedQuery?.replacingOccurrences(of: "+", with: "%2B").data(using: .utf8)
     }
 
     private static func isValidPlaylistID(_ id: String) -> Bool {
@@ -465,9 +481,7 @@ final class SpotifyService: NSObject, ObservableObject {
         request.httpMethod = "POST"
         request.timeoutInterval = 30
         request.setValue("application/x-www-form-urlencoded", forHTTPHeaderField: "Content-Type")
-        var body = URLComponents()
-        body.queryItems = fields.sorted(by: { $0.key < $1.key }).map { URLQueryItem(name: $0.key, value: $0.value) }
-        request.httpBody = body.percentEncodedQuery?.data(using: .utf8)
+        request.httpBody = Self.tokenFormBody(fields)
         // The token endpoint receives authorization codes and refresh tokens.
         // Never allow a redirect to forward either credential to another host.
         // A refresh-token grant can safely be retried after a bounded 429 or
