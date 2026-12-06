@@ -169,6 +169,35 @@ enum AudioSourceFinderTests {
             licenseURL: URL(string: "https://creativecommons.org/licenses/by/4.0/")!,
             sourceName: "Wikimedia Commons")
         let discovered = [archiveMatch, commonsMatch]
+        let urlCases: [(String, Bool)] = [
+            ("https://archive.org/download/a/song.mp3", true),
+            ("https://api.audius.co/v1/tracks/123/download", true),
+            ("https://upload.wikimedia.org:443/audio/song.ogg", true),
+            ("http://archive.org/song.mp3", false),
+            ("https://user:password@archive.org/song.mp3", false),
+            ("https://archive.org:8080/song.mp3", false),
+            ("https://archive.org/song.mp3#fragment", false),
+            ("https://audio.spotify.com./song.mp3", false),
+            ("https://spotifycdn.com/song.mp3", false),
+            ("https://r1.googlevideo.com/videoplayback", false),
+            ("https://youtu.be/example", false),
+            ("https://jamendo.com/song.mp3", false),
+            ("https://notspotify.com/song.mp3", true)
+        ]
+        for (url, expected) in urlCases {
+            verify(CatalogURLPolicy.permits(URL(string: url)!) == expected,
+                   "catalog URL admission: \(url)")
+        }
+        let blockedCandidate = AudioCatalogMatch(
+            downloadURL: URL(string: "https://audio.spotify.com./song.mp3")!,
+            itemURL: archiveMatch.itemURL, licenseURL: nil, sourceName: "Invalid provider")
+        let guardedReport = try AudioSourceFinder.catalogReport(from: [
+            .init(rank: 0, provider: "Invalid provider", candidate: blockedCandidate, failure: nil),
+            .init(rank: 1, provider: "Archive", candidate: archiveMatch, failure: nil)
+        ])
+        verify(guardedReport.candidates == [archiveMatch] &&
+               guardedReport.warnings == ["Invalid provider: Catalog returned an ineligible audio URL."],
+               "ineligible provider result cannot enter automatic download queue")
         let providerReport = try await AudioSourceFinder.discover(for: wish, allowsCellular: false, providers: [
             .init(rank: 2, name: "Commons", lookup: { _, _ in commonsMatch }),
             .init(rank: 0, name: "Archive", lookup: { requested, cellular in

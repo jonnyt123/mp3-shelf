@@ -6,6 +6,21 @@ import FoundationXML
 import FoundationNetworking
 #endif
 
+enum CatalogURLPolicy {
+    static func permits(_ url: URL) -> Bool {
+        guard url.scheme?.lowercased() == "https",
+              let rawHost = url.host?.lowercased(),
+              url.user == nil, url.password == nil,
+              url.port == nil || url.port == 443,
+              url.fragment == nil else { return false }
+        let host = rawHost.trimmingCharacters(in: CharacterSet(charactersIn: "."))
+        guard !host.isEmpty else { return false }
+        let blocked = ["spotify.com", "spotifycdn.com", "scdn.co", "jamendo.com",
+                       "youtube.com", "youtu.be", "googlevideo.com"]
+        return !blocked.contains { host == $0 || host.hasSuffix("." + $0) }
+    }
+}
+
 /// Catalog discovery uses actual public file listings and recording metadata.
 enum AudioSourceFinder {
     struct FlexibleText: Decodable {
@@ -1423,9 +1438,15 @@ extension AudioSourceFinder {
 
     static func catalogReport(from results: [CatalogLookup]) throws -> CatalogSearchReport {
         let ordered = results.sorted { $0.rank < $1.rank }
-        let candidates = uniqueDownloadSources(ordered.compactMap(\.candidate))
-        let warnings = ordered.compactMap { result in
-            result.failure.map { "\(result.provider): \($0)" }
+        let candidates = uniqueDownloadSources(ordered.compactMap(\.candidate).filter {
+            CatalogURLPolicy.permits($0.downloadURL)
+        })
+        let warnings = ordered.compactMap { result -> String? in
+            if let failure = result.failure { return "\(result.provider): \(failure)" }
+            if let candidate = result.candidate, !CatalogURLPolicy.permits(candidate.downloadURL) {
+                return "\(result.provider): Catalog returned an ineligible audio URL."
+            }
+            return nil
         }
         // A healthy catalog's empty result is still useful. One optional
         // provider outage must not consume five retries for every playlist song.
@@ -1433,8 +1454,12 @@ extension AudioSourceFinder {
             throw SourceError.catalogsUnavailable(warnings)
         }
         let details = ordered.map { result in
-            "\(result.provider): " + (result.candidate != nil ? "matching file found" :
-                result.failure.map { "lookup failed — \($0)" } ?? "no matching file found")
+            let outcome: String
+            if let failure = result.failure { outcome = "lookup failed — \(failure)" }
+            else if let candidate = result.candidate {
+                outcome = CatalogURLPolicy.permits(candidate.downloadURL) ? "matching file found" : "ineligible audio URL"
+            } else { outcome = "no matching file found" }
+            return "\(result.provider): " + outcome
         }
         return CatalogSearchReport(candidates: candidates, warnings: warnings, details: details)
     }
