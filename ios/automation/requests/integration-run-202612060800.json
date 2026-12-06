@@ -1,0 +1,12 @@
+{
+  "kind": "compose",
+  "lane": "integration",
+  "message": "Compose Play Next queue optimization and recovery regressions",
+  "sourceLane": "playback",
+  "source": "0d0be4f73c3c05dec023d4761424f85926bd0ec3",
+  "origin": {
+    "kind": "scheduled",
+    "slot": "202612060800",
+    "runId": "0df9cd65-d778-8332-a093-1f5b5062a60b"
+  }
+}
