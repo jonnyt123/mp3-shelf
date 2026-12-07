@@ -8,6 +8,30 @@ enum DownloadedAudioSignatureTests {
     }
 
     static func main() throws {
+        for (total, position, expected) in [(8193, 0, 4096), (8193, 8192, 1), (8193, 8193, 0),
+                                               (1, 0, 1), (4096, 0, 4096)] {
+            check(FullAudioDecodePolicy.nextRead(total: Int64(total), position: Int64(position)) == Int64(expected),
+                  "full-file validation bounds its final read")
+        }
+        for (total, position) in [(0, 0), (-1, 0), (100, -1), (100, 101)] {
+            check(FullAudioDecodePolicy.nextRead(total: Int64(total), position: Int64(position)) == nil,
+                  "invalid frame extent cannot be decoded")
+        }
+        let readCases: [(Int64, Int64, Int64, Int64, Bool)] = [
+            (4096, 4096, 0, 4096, true), (4096, 5, 0, 5, true), (1, 1, 8192, 8193, true),
+            (4096, 0, 0, 0, false), (4096, 4097, 0, 4097, false), (4096, 2, 0, 1, false),
+            (0, 0, 10, 10, false), (4096, 2, 10, 9, false)
+        ]
+        for (requested, actual, before, after, expected) in readCases {
+            check(FullAudioDecodePolicy.acceptsRead(requested: requested, actual: actual, before: before, after: after) == expected,
+                  "decoder must advance by its actual positive frame count")
+        }
+        check(FullAudioDecodePolicy.duration(total: 88200, decoded: 88200, sampleRate: 44100) == 2, "complete recording duration")
+        check(FullAudioDecodePolicy.duration(total: 88200, decoded: 88199, sampleRate: 44100) == nil, "early EOF")
+        check(FullAudioDecodePolicy.duration(total: 88200, decoded: 88201, sampleRate: 44100) == nil, "frame overrun")
+        check(FullAudioDecodePolicy.duration(total: 88200, decoded: 88200, sampleRate: 0) == nil, "invalid sample rate")
+        check(FullAudioDecodePolicy.duration(total: 88200, decoded: 88200, sampleRate: .nan) == nil, "nonfinite sample rate")
+        check(FullAudioDecodePolicy.duration(total: 0, decoded: 0, sampleRate: 44100) == nil, "empty recording")
         let progressCases: [(Float, Int64, Int64)] = [
             (0, 0, 0), (0.5, 0, 500), (0.25, 500, 500), (1, 0, 990),
             (2, 0, 990), (-1, 0, 0), (.nan, 500, 500), (.infinity, 500, 500),

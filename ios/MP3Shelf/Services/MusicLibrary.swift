@@ -1503,13 +1503,24 @@ final class MusicLibrary: ObservableObject {
                 }
             }
         }
+        // Opening an AVAudioPlayer is not proof that the last packet decodes.
+        // Run the complete read on a utility executor before the atomic save.
+        let outputToValidate = importURL
+        let expectedDuration = wish.durationSeconds
+        try await withTaskCancellationHandler(operation: {
+            try await Task.detached(priority: .utility) {
+                try ShelfFullAudioValidation.verify(outputToValidate, expectedDuration: expectedDuration,
+                                                    progress: conversionProgress)
+            }.value
+        }, onCancel: { conversionProgress.cancel() })
         try Task.checkCancellation()
         guard !conversionProgress.isCancelled else { throw CancellationError() }
         let original = "\(wish.artist) - \(wish.title).\(importURL.pathExtension.lowercased())"
         let imported = try addLocalAudio(sourceURL: importURL,
                                                originalName: original,
                                                expectedDuration: wish.durationSeconds,
-                                               matching: wish, attribution: attribution)
+                                               matching: wish, attribution: attribution,
+                                               cancellationAware: true)
         return imported
     }
 
@@ -2307,6 +2318,52 @@ enum MusicLibraryError: LocalizedError {
     }
 }
 
+
+/// Validates the final audio file on a utility executor, including original
+/// MP3/M4A files that bypass the converters. Never writes the source.
+private enum ShelfFullAudioValidation {
+    static func verify(_ file: URL, expectedDuration: TimeInterval?, progress: Progress) throws {
+        guard !progress.isCancelled else { throw CancellationError() }
+        let audio = try AVAudioFile(forReading: file, commonFormat: .pcmFormatFloat32, interleaved: false)
+        let total = audio.length
+        let rate = audio.processingFormat.sampleRate
+        guard audio.processingFormat.channelCount > 0,
+              let reportedDuration = FullAudioDecodePolicy.duration(total: total, decoded: total, sampleRate: rate),
+              let buffer = AVAudioPCMBuffer(pcmFormat: audio.processingFormat,
+                    frameCapacity: AVAudioFrameCount(FullAudioDecodePolicy.chunkFrames)) else {
+            throw CocoaError(.fileReadCorruptFile)
+        }
+        if let expectedDuration,
+           !RecordingDurationPolicy.agrees(measured: reportedDuration, expected: expectedDuration) {
+            throw MusicLibraryError.recordingDurationMismatch
+        }
+        var decoded: Int64 = 0
+        while true {
+            try Task.checkCancellation()
+            guard !progress.isCancelled else { throw CancellationError() }
+            let before = audio.framePosition
+            guard let requested = FullAudioDecodePolicy.nextRead(total: total, position: before) else {
+                throw CocoaError(.fileReadCorruptFile)
+            }
+            if requested == 0 { break }
+            try audio.read(into: buffer, frameCount: AVAudioFrameCount(requested))
+            let actual = Int64(buffer.frameLength)
+            guard FullAudioDecodePolicy.acceptsRead(requested: requested, actual: actual,
+                    before: before, after: audio.framePosition) else {
+                throw CocoaError(.fileReadCorruptFile)
+            }
+            decoded += actual
+        }
+        guard let duration = FullAudioDecodePolicy.duration(total: total, decoded: decoded, sampleRate: rate),
+              audio.framePosition == total else { throw CocoaError(.fileReadCorruptFile) }
+        if let expectedDuration,
+           !RecordingDurationPolicy.agrees(measured: duration, expected: expectedDuration) {
+            throw MusicLibraryError.recordingDurationMismatch
+        }
+        try Task.checkCancellation()
+        guard !progress.isCancelled else { throw CancellationError() }
+    }
+}
 
 /// Native AAC/M4A export. The caller owns a unique temporary destination
 /// and removes it after either successful import or failure.

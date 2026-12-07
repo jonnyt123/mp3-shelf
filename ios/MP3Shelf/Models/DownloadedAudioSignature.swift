@@ -231,3 +231,26 @@ enum NativeExportPolicy {
         return nil
     }
 }
+
+/// Read only the remaining frames and require forward progress on every read.
+/// These checks deliberately accept silence: silence is not evidence of damage.
+enum FullAudioDecodePolicy {
+    static let chunkFrames: Int64 = 4096
+
+    static func nextRead(total: Int64, position: Int64) -> Int64? {
+        guard total > 0, position >= 0, position <= total else { return nil }
+        return min(chunkFrames, total - position)
+    }
+
+    static func acceptsRead(requested: Int64, actual: Int64, before: Int64, after: Int64) -> Bool {
+        guard requested > 0, requested <= chunkFrames,
+              actual > 0, actual <= requested, before >= 0, after >= before else { return false }
+        return after - before == actual
+    }
+
+    static func duration(total: Int64, decoded: Int64, sampleRate: Double) -> Double? {
+        guard total > 0, decoded == total, sampleRate.isFinite, sampleRate > 0 else { return nil }
+        let seconds = Double(decoded) / sampleRate
+        return seconds.isFinite && seconds > 0 ? seconds : nil
+    }
+}

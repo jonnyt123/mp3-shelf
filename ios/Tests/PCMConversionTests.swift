@@ -21,6 +21,11 @@ guard let m4aStart = source.range(of: "private enum ShelfM4AConversion {"),
     fatalError("Native M4A converter boundary changed")
 }
 let m4aConverter = String(source[m4aStart.lowerBound..<m4aEnd.lowerBound])
+guard let validatorStart = source.range(of: "private enum ShelfFullAudioValidation {"),
+      let validatorEnd = source.range(of: "/// Native AAC/M4A export.", range: validatorStart.upperBound..<source.endIndex) else {
+    fatalError("Full-file validator boundary changed")
+}
+let fullValidator = String(source[validatorStart.lowerBound..<validatorEnd.lowerBound])
 let models = try String(contentsOf: root.appendingPathComponent("ios/MP3Shelf/Models/MusicModels.swift"), encoding: .utf8)
 guard let durationStart = models.range(of: "enum RecordingDurationPolicy {"),
       let durationEnd = models.range(of: "struct PlaylistWish:", range: durationStart.upperBound..<models.endIndex) else {
@@ -57,6 +62,7 @@ enum MusicLibraryError: Error {
 }
 __CONVERTER__
 __M4A_CONVERTER__
+__FULL_VALIDATOR__
 __DURATION_POLICY__
 __EXPORT_POLICY__
 __STORAGE_PROBE__
@@ -141,6 +147,27 @@ __STORAGE_PROBE__
         check(AVMetadataItem.metadataItems(from: m4aMetadata, withKey: AVMetadataKey.commonKeyArtwork,
               keySpace: .common).first?.dataValue != nil, "native M4A contains source artwork")
         try verifyProofDecode(nativeM4A)
+        for candidate in [converted, nativeM4A, alias] {
+            try ShelfFullAudioValidation.verify(candidate, expectedDuration: 2, progress: Progress())
+            print("PASS: production full-file validator accepts \(candidate.lastPathComponent)")
+            do {
+                try ShelfFullAudioValidation.verify(candidate, expectedDuration: 30, progress: Progress())
+                preconditionFailure("Full-file validator accepted wrong duration")
+            } catch MusicLibraryError.recordingDurationMismatch {}
+        }
+        let stopped = Progress(totalUnitCount: 1)
+        stopped.cancel()
+        do {
+            try ShelfFullAudioValidation.verify(nativeM4A, expectedDuration: 2, progress: stopped)
+            preconditionFailure("Cancelled full-file validation succeeded")
+        } catch is CancellationError {}
+        let invalidAudio = folder.appendingPathComponent("invalid.m4a")
+        try Data("not an audio recording".utf8).write(to: invalidAudio)
+        var rejectedInvalid = false
+        do {
+            try ShelfFullAudioValidation.verify(invalidAudio, expectedDuration: nil, progress: Progress())
+        } catch { rejectedInvalid = true }
+        check(rejectedInvalid, "production full-file validator rejects invalid audio")
         let cancelledM4A = folder.appendingPathComponent("cancelled.m4a")
         let m4aCancellation = Progress(totalUnitCount: 1)
         m4aCancellation.cancel()
@@ -232,6 +259,7 @@ defer { try? FileManager.default.removeItem(at: temporary) }
 let file = temporary.appendingPathComponent("Tests.swift")
 try fixture.replacingOccurrences(of: "__CONVERTER__", with: converter)
     .replacingOccurrences(of: "__M4A_CONVERTER__", with: m4aConverter)
+    .replacingOccurrences(of: "__FULL_VALIDATOR__", with: fullValidator)
     .replacingOccurrences(of: "__DURATION_POLICY__", with: durationPolicy)
     .replacingOccurrences(of: "__EXPORT_POLICY__", with: exportPolicy)
     .replacingOccurrences(of: "__PROOF_DECODE__", with: proofDecode)
