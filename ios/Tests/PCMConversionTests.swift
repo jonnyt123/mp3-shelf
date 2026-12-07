@@ -111,6 +111,29 @@ __STORAGE_PROBE__
             let decoded = try decode()
             check(decoded.0 > 0 && decoded.1, "production proof decodes complete MP3 without reading past EOF")
         }
+        // An entirely decoded file must also start a local AVAudioPlayer and
+        // advance its real playback clock, without any streaming URL.
+        @MainActor func verifyLocalPlayback(_ file: URL) async throws {
+            let session = AVAudioSession.sharedInstance()
+            try session.setCategory(.playback, mode: .default)
+            try session.setActive(true)
+            defer { try? session.setActive(false) }
+            let player = try AVAudioPlayer(contentsOf: file)
+            player.volume = 0
+            defer { player.stop() }
+            check(player.url?.isFileURL == true && player.prepareToPlay() && player.play(),
+                  "native local playback starts for \(file.lastPathComponent)")
+            let minimum = min(0.25, player.duration / 4)
+            let deadline = ProcessInfo.processInfo.systemUptime + 5
+            while player.currentTime <= minimum && ProcessInfo.processInfo.systemUptime < deadline {
+                try await Task.sleep(nanoseconds: 20_000_000)
+            }
+            check(player.currentTime > minimum, "local playback clock advances for \(file.lastPathComponent)")
+            player.pause()
+            check(!player.isPlaying, "local playback pauses for \(file.lastPathComponent)")
+            player.currentTime = min(0.5, player.duration / 2)
+            check(player.play(), "local playback resumes after seek for \(file.lastPathComponent)")
+        }
         let converted = folder.appendingPathComponent("mono.mp3")
         try ShelfPCMConversion.encode(alias, to: converted, expectedDuration: 2, progress: Progress())
         try verifyMP3(converted, duration: 2, channels: 1)
@@ -147,6 +170,8 @@ __STORAGE_PROBE__
         check(AVMetadataItem.metadataItems(from: m4aMetadata, withKey: AVMetadataKey.commonKeyArtwork,
               keySpace: .common).first?.dataValue != nil, "native M4A contains source artwork")
         try verifyProofDecode(nativeM4A)
+        try await verifyLocalPlayback(converted)
+        try await verifyLocalPlayback(nativeM4A)
         for candidate in [converted, nativeM4A, alias] {
             try ShelfFullAudioValidation.verify(candidate, expectedDuration: 2, progress: Progress())
             print("PASS: production full-file validator accepts \(candidate.lastPathComponent)")
@@ -278,6 +303,21 @@ func run(_ arguments: [String]) throws {
         throw NSError(domain: "PCMConversionTests", code: Int(process.terminationStatus))
     }
 }
+// Resolve the selected Simulator SDK explicitly, rather than relying on
+// swiftc inferring it from the target or the host's default SDK.
+let sdkQuery = Process()
+sdkQuery.executableURL = URL(fileURLWithPath: "/usr/bin/xcrun")
+sdkQuery.arguments = ["--sdk", "iphonesimulator", "--show-sdk-path"]
+let sdkOutput = Pipe()
+sdkQuery.standardOutput = sdkOutput
+try sdkQuery.run()
+let sdkBytes = sdkOutput.fileHandleForReading.readDataToEndOfFile()
+sdkQuery.waitUntilExit()
+let sdkPath = String(decoding: sdkBytes, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
+guard sdkQuery.terminationStatus == 0, !sdkPath.isEmpty,
+      FileManager.default.fileExists(atPath: sdkPath) else {
+    fatalError("Selected Xcode does not provide a readable iPhone Simulator SDK")
+}
 let executable = temporary.appendingPathComponent("tests")
 let encoderObjects = ["ShelfEncoder.o", "LAME.o"].map { products.appendingPathComponent($0) }
 for object in encoderObjects {
@@ -293,7 +333,7 @@ let simulatorTarget = "x86_64-apple-ios17.0-simulator"
 fatalError("Unsupported host architecture for the iPhone Simulator regression")
 #endif
 try run(["xcrun", "--sdk", "iphonesimulator", "swiftc", "-parse-as-library",
-         "-target", simulatorTarget, "-I", temporary.path, file.path,
+         "-sdk", sdkPath, "-target", simulatorTarget, "-I", temporary.path, file.path,
          encoderObjects[0].path, encoderObjects[1].path, "-o", executable.path])
 try run(["xcrun", "simctl", "spawn", device, executable.path,
          root.appendingPathComponent("ios/Tests/Fixtures/transfer-tone.m4a").path])
