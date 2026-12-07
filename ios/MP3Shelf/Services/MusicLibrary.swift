@@ -186,6 +186,9 @@ final class MusicLibrary: ObservableObject {
     }
 
     private let manager = FileManager.default
+    // Main-actor isolated and shared across library instances: only the first
+    // conversion in this process may sweep abandoned workspaces.
+    private static var conversionScratchRoot: URL?
     private let storageRoot: URL
     private let musicDirectory: URL
     private let artworkDirectory: URL
@@ -1428,18 +1431,18 @@ final class MusicLibrary: ObservableObject {
     func importStagedAudio(from fileURL: URL, matching wish: PlaylistWish,
                            attribution: AudioSourceAttribution, conversionProgress: Progress = Progress(),
                            preserveOriginalWorkerAudio: Bool = false) async throws -> Bool {
-        let bytes = (try? fileURL.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0
+        try Task.checkCancellation()
+        guard !conversionProgress.isCancelled else { throw CancellationError() }
+        // Preserve local read errors for staged-audio recovery instead of
+        // disguising a protected/unreadable file as an empty network response.
+        let bytes = try fileURL.resourceValues(forKeys: [.fileSizeKey]).fileSize ?? 0
         guard bytes > 0 && bytes <= 100 * 1024 * 1024 else {
             throw MusicLibraryError.downloadFailed
         }
         try validateEmbeddedIdentity(fileURL: fileURL, matching: wish)
-        let temporary = manager.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".mp3")
-        let tagged = manager.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".mp3")
-        let m4a = manager.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".m4a")
+        var scratch: URL?
         defer {
-            try? manager.removeItem(at: temporary)
-            try? manager.removeItem(at: tagged)
-            try? manager.removeItem(at: m4a)
+            if let scratch { try? manager.removeItem(at: scratch) }
         }
         var importURL = fileURL
         let savedBitrate = UserDefaults.standard.integer(forKey: "mp3shelf.downloadMP3Bitrate")
@@ -1462,6 +1465,28 @@ final class MusicLibrary: ObservableObject {
                                  DownloadedAudioFormat.isAAC(fileURL))
             let action = preference.action(isMP3: isMP3, isAACInM4A: isAACInM4A)
             if action != .keepOriginal {
+                let workspace: URL
+                do {
+                    if Self.conversionScratchRoot == nil {
+                        Self.conversionScratchRoot = try ConversionScratchWorkspace.prepare(in: manager.temporaryDirectory)
+                    }
+                    guard let root = Self.conversionScratchRoot else {
+                        throw CocoaError(.fileWriteNoPermission)
+                    }
+                    // iOS may purge temporary files while the app is suspended.
+                    // Recreate the root without sweeping live workspaces.
+                    try manager.createDirectory(at: root, withIntermediateDirectories: false)
+                    workspace = try ConversionScratchWorkspace.create(in: root)
+                    scratch = workspace
+                } catch {
+                    throw NSError(domain: "MP3Shelf.EncoderStorage", code: 1, userInfo: [
+                        NSLocalizedDescriptionKey: "The audio conversion workspace could not be created.",
+                        NSUnderlyingErrorKey: error
+                    ])
+                }
+                let temporary = workspace.appendingPathComponent("encoded.mp3")
+                let tagged = workspace.appendingPathComponent("tagged.mp3")
+                let m4a = workspace.appendingPathComponent("encoded.m4a")
                 // Only use metadata from a source whose recording identity was checked.
                 let metadata = AVURLAsset(url: fileURL).commonMetadata
                 let sourceAlbum = AVMetadataItem.metadataItems(from: metadata,

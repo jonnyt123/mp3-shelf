@@ -8,6 +8,40 @@ enum DownloadedAudioSignatureTests {
     }
 
     static func main() throws {
+        let scratchTest = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        let fmScratch = FileManager.default
+        try fmScratch.createDirectory(at: scratchTest, withIntermediateDirectories: false)
+        defer { try? fmScratch.removeItem(at: scratchTest) }
+        let unrelated = scratchTest.appendingPathComponent("existing-download.mp3")
+        try Data("original".utf8).write(to: unrelated)
+        let scratchRoot = try ConversionScratchWorkspace.prepare(in: scratchTest)
+        let abandoned = try ConversionScratchWorkspace.create(in: scratchRoot)
+        try Data("partial".utf8).write(to: abandoned.appendingPathComponent("encoded.mp3"))
+        let other = scratchRoot.appendingPathComponent("unrecognized", isDirectory: true)
+        try fmScratch.createDirectory(at: other, withIntermediateDirectories: false)
+        let link = scratchRoot.appendingPathComponent(UUID().uuidString)
+        try fmScratch.createSymbolicLink(at: link, withDestinationURL: scratchTest)
+        let regular = scratchRoot.appendingPathComponent(UUID().uuidString)
+        try Data("not a workspace".utf8).write(to: regular)
+        _ = try ConversionScratchWorkspace.prepare(in: scratchTest)
+        check(!fmScratch.fileExists(atPath: abandoned.path), "abandoned conversion outputs are removed")
+        check(fmScratch.fileExists(atPath: unrelated.path), "downloaded original outside scratch is retained")
+        check(fmScratch.fileExists(atPath: other.path), "unrecognized directory remains intact")
+        check(fmScratch.fileExists(atPath: regular.path), "unrecognized regular file remains intact")
+        check(fmScratch.fileExists(atPath: link.path), "UUID-named symlink is not followed or removed")
+        let activeA = try ConversionScratchWorkspace.create(in: scratchRoot)
+        let activeB = try ConversionScratchWorkspace.create(in: scratchRoot)
+        check(activeA != activeB && fmScratch.fileExists(atPath: activeA.path), "concurrent jobs use independent workspaces")
+        try fmScratch.removeItem(at: activeA)
+        check(fmScratch.fileExists(atPath: activeB.path), "cleanup of one conversion does not remove another")
+        let hostile = scratchTest.appendingPathComponent("hostile", isDirectory: true)
+        try fmScratch.createDirectory(at: hostile, withIntermediateDirectories: false)
+        try fmScratch.createSymbolicLink(at: hostile.appendingPathComponent(ConversionScratchWorkspace.directoryName),
+                                        withDestinationURL: scratchRoot)
+        var rejectedScratchLink = false
+        do { _ = try ConversionScratchWorkspace.prepare(in: hostile) }
+        catch { rejectedScratchLink = true }
+        check(rejectedScratchLink, "symlink scratch root is rejected")
         for (total, position, expected) in [(8193, 0, 4096), (8193, 8192, 1), (8193, 8193, 0),
                                                (1, 0, 1), (4096, 0, 4096)] {
             check(FullAudioDecodePolicy.nextRead(total: Int64(total), position: Int64(position)) == Int64(expected),

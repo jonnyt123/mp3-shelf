@@ -254,3 +254,45 @@ enum FullAudioDecodePolicy {
         return seconds.isFinite && seconds > 0 ? seconds : nil
     }
 }
+
+/// Scratch files are disposable conversion outputs, never downloaded originals.
+/// Only this dedicated app-owned root and canonical UUID child directories
+/// are eligible for relaunch cleanup. Do not follow symbolic links.
+enum ConversionScratchWorkspace {
+    static let directoryName = "MP3Shelf-ConversionScratch-v1"
+
+    private static func isDirectory(_ url: URL, manager: FileManager) throws -> Bool {
+        try manager.attributesOfItem(atPath: url.path)[.type] as? FileAttributeType == .typeDirectory
+    }
+
+    static func prepare(in temporaryDirectory: URL, manager: FileManager = .default) throws -> URL {
+        let root = temporaryDirectory.appendingPathComponent(directoryName, isDirectory: true)
+        if !manager.fileExists(atPath: root.path) {
+            try manager.createDirectory(at: root, withIntermediateDirectories: false)
+        }
+        guard try isDirectory(root, manager: manager) else {
+            throw CocoaError(.fileWriteNoPermission)
+        }
+        for child in try manager.contentsOfDirectory(at: root, includingPropertiesForKeys: nil) {
+            let name = child.lastPathComponent
+            guard UUID(uuidString: name)?.uuidString == name,
+                  (try? isDirectory(child, manager: manager)) == true else { continue }
+            // Best effort: a failed cleanup should not prevent a new import.
+            try? manager.removeItem(at: child)
+        }
+        return root
+    }
+
+    static func create(in root: URL, manager: FileManager = .default) throws -> URL {
+        guard root.lastPathComponent == directoryName,
+              try isDirectory(root, manager: manager) else {
+            throw CocoaError(.fileWriteNoPermission)
+        }
+        let child = root.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        guard !manager.fileExists(atPath: child.path) else {
+            throw CocoaError(.fileWriteFileExists)
+        }
+        try manager.createDirectory(at: child, withIntermediateDirectories: false)
+        return child
+    }
+}
