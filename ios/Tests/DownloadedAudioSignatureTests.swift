@@ -42,6 +42,11 @@ enum DownloadedAudioSignatureTests {
         do { _ = try ConversionScratchWorkspace.prepare(in: hostile) }
         catch { rejectedScratchLink = true }
         check(rejectedScratchLink, "symlink scratch root is rejected")
+        let originalBytes = try Data(contentsOf: unrelated)
+        check(originalBytes == Data("original".utf8), "original download bytes remain unchanged")
+        try fmScratch.removeItem(at: scratchRoot)
+        let restoredWorkspace = try ConversionScratchWorkspace.create(in: scratchRoot)
+        check(fmScratch.fileExists(atPath: restoredWorkspace.path), "purged scratch root is recreated for the next conversion")
         for (total, position, expected) in [(8193, 0, 4096), (8193, 8192, 1), (8193, 8193, 0),
                                                (1, 0, 1), (4096, 0, 4096)] {
             check(FullAudioDecodePolicy.nextRead(total: Int64(total), position: Int64(position)) == Int64(expected),

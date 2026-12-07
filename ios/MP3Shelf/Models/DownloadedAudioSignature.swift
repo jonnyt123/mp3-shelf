@@ -284,8 +284,15 @@ enum ConversionScratchWorkspace {
     }
 
     static func create(in root: URL, manager: FileManager = .default) throws -> URL {
-        guard root.lastPathComponent == directoryName,
-              try isDirectory(root, manager: manager) else {
+        guard root.lastPathComponent == directoryName else {
+            throw CocoaError(.fileWriteNoPermission)
+        }
+        // The OS can purge the root between conversions. Recreate it only
+        // when absent; never sweep workspaces that may still be in use.
+        if !manager.fileExists(atPath: root.path) {
+            try manager.createDirectory(at: root, withIntermediateDirectories: false)
+        }
+        guard try isDirectory(root, manager: manager) else {
             throw CocoaError(.fileWriteNoPermission)
         }
         let child = root.appendingPathComponent(UUID().uuidString, isDirectory: true)

@@ -1475,7 +1475,6 @@ final class MusicLibrary: ObservableObject {
                     }
                     // iOS may purge temporary files while the app is suspended.
                     // Recreate the root without sweeping live workspaces.
-                    try manager.createDirectory(at: root, withIntermediateDirectories: false)
                     workspace = try ConversionScratchWorkspace.create(in: root)
                     scratch = workspace
                 } catch {
