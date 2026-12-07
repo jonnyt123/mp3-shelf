@@ -147,6 +147,28 @@ class ManualDownloadCancellationContract(unittest.TestCase):
         self.assertLess(body.index("DownloadedAudioSignature.identify(temporary)"),
                         body.index("manager.moveItem(at: temporary, to: staging)"))
 
+    def test_opaque_direct_audio_urls_use_shared_content_type_admission(self):
+        body = method_body()
+        self.assertIn("DownloadedAudioContentType.allows(mime)", body)
+        self.assertLess(body.index("DownloadedAudioContentType.allows(mime)"),
+                        body.index("DownloadedAudioSignature.identify(temporary)"))
+        self.assertIn('!mime.contains("text/") && !mime.contains("html")', body)
+
+    def test_complete_decoding_precedes_manual_publication(self):
+        body = method_body()
+        validation = body.index("ShelfFullAudioValidation.verify(staging")
+        self.assertLess(body.index("manager.moveItem(at: temporary, to: staging)"), validation)
+        self.assertLess(validation, body.index("let imported = try addLocalAudio("))
+        self.assertIn("Task.detached(priority: .utility)", body)
+        self.assertIn("onCancel: { validationProgress.cancel() }", body)
+        self.assertIn("try Task.checkCancellation()", body[validation:body.index("let imported = try addLocalAudio(")])
+
+    def test_credentials_are_rejected_before_direct_transfer(self):
+        source = SOURCE.read_text(encoding="utf-8")
+        policy = source[source.index("private enum ManualAudioURLPolicy"):
+                        source.index("/// Reject insecure")]
+        self.assertIn("url.user == nil, url.password == nil", policy)
+
     def test_no_cancellation_check_is_swallowed(self):
         body = method_body()
         self.assertNotRegex(body, r"try\?\s*Task\.checkCancellation\(\)")

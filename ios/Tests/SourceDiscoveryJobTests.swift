@@ -332,6 +332,14 @@ enum SourceDiscoveryJobTests {
         verifyDiscovery(AudioDownloadDiagnostics.stagedStorageFailureMessage(for: outputMetadata)?.contains("retained") == true &&
                         !AudioDownloadDiagnostics.shouldTryAlternateSource(for: outputMetadata),
                         "local output metadata failure retains downloaded source for retry")
+        for code in [POSIXErrorCode.EACCES, .EPERM, .EROFS, .EDQUOT] {
+            let error = NSError(domain: NSPOSIXErrorDomain, code: Int(code.rawValue))
+            let wrapped = NSError(domain: "NativeFileOperation", code: 1,
+                userInfo: [NSUnderlyingErrorKey: error])
+            verifyDiscovery(AudioDownloadDiagnostics.stagedStorageFailureMessage(for: wrapped) != nil &&
+                            !AudioDownloadDiagnostics.shouldTryAlternateSource(for: wrapped),
+                            "POSIX storage failure retains staged recording instead of redownloading")
+        }
         let encoderDiskFull = NSError(domain: "MP3Shelf.EncoderStorage", code: 1,
             userInfo: [NSUnderlyingErrorKey: NSError(domain: NSPOSIXErrorDomain, code: Int(POSIXErrorCode.ENOSPC.rawValue))])
         verifyDiscovery(AudioDownloadDiagnostics.stagedStorageFailureMessage(for: encoderDiskFull)?.contains("Free storage") == true &&

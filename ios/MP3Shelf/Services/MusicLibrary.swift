@@ -14,7 +14,8 @@ private enum ManualAudioURLPolicy {
 
     static func permits(_ url: URL?) -> Bool {
         guard let url, url.scheme?.lowercased() == "https",
-              let rawHost = url.host?.lowercased() else { return false }
+              let rawHost = url.host?.lowercased(),
+              url.user == nil, url.password == nil else { return false }
         let host = String(rawHost.drop(while: { $0 == "." }))
             .trimmingCharacters(in: CharacterSet(charactersIn: "."))
         guard !host.isEmpty else { return false }
@@ -1945,7 +1946,8 @@ final class MusicLibrary: ObservableObject {
         let mimeExtensions = ["audio/mpeg": "mp3", "audio/mp3": "mp3", "audio/mp4": "m4a",
                               "audio/x-m4a": "m4a", "audio/aac": "aac", "audio/wav": "wav",
                               "audio/x-wav": "wav", "audio/aiff": "aiff", "audio/x-aiff": "aiff"]
-        guard (supported.contains(ext) || mimeExtensions[mime] != nil),
+        guard (supported.contains(ext) || mimeExtensions[mime] != nil ||
+               DownloadedAudioContentType.allows(mime)),
               !mime.contains("text/") && !mime.contains("html") else { throw MusicLibraryError.unsupportedFormat }
         // URL and MIME labels are only hints. Detect the actual bytes before
         // selecting a decoder, just as the persistent background queue does.
@@ -1959,6 +1961,17 @@ final class MusicLibrary: ObservableObject {
         try manager.moveItem(at: temporary, to: staging)
         defer { try? manager.removeItem(at: staging) }
         if let wish { try validateEmbeddedIdentity(fileURL: staging, matching: wish) }
+        // Direct downloads may use extensionless octet-stream URLs. The
+        // signature above is only admission; verify the entire recording.
+        let validationProgress = Progress(totalUnitCount: 0)
+        let expectedDuration = wish?.durationSeconds
+        try await withTaskCancellationHandler(operation: {
+            try await Task.detached(priority: .utility) {
+                try ShelfFullAudioValidation.verify(staging, expectedDuration: expectedDuration,
+                                                    progress: validationProgress)
+            }.value
+        }, onCancel: { validationProgress.cancel() })
+        try Task.checkCancellation()
         let imported = try addLocalAudio(sourceURL: staging,
                                                originalName: filename + "." + actualExtension,
                                                expectedDuration: wish?.durationSeconds,

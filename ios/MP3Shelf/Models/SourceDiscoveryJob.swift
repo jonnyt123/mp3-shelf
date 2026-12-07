@@ -52,8 +52,15 @@ enum AudioDownloadDiagnostics {
                     return "The downloaded audio could not be read on this iPhone. Check local storage access and retry."
                 }
             }
-            if current.domain == NSPOSIXErrorDomain && current.code == Int(POSIXErrorCode.ENOSPC.rawValue) {
-                return "Not enough space on this iPhone. Free storage and retry."
+            if current.domain == NSPOSIXErrorDomain {
+                switch current.code {
+                case Int(POSIXErrorCode.ENOSPC.rawValue), Int(POSIXErrorCode.EDQUOT.rawValue):
+                    return "Not enough space on this iPhone. Free storage and retry."
+                case Int(POSIXErrorCode.EACCES.rawValue), Int(POSIXErrorCode.EPERM.rawValue),
+                     Int(POSIXErrorCode.EROFS.rawValue):
+                    return "Audio storage is inaccessible on this iPhone. Check local storage access and retry."
+                default: break
+                }
             }
             guard let underlying = current.userInfo[NSUnderlyingErrorKey] as? NSError else { break }
             current = underlying
