@@ -196,3 +196,38 @@ enum NativeDownloadOutput: String, CaseIterable, Sendable {
         }
     }
 }
+
+/// Pure policies shared by the native exporter and its portable regressions.
+enum NativeExportPolicy {
+    static let progressTotal: Int64 = 1000
+
+    static func progressUnits(fraction: Float, previous: Int64) -> Int64 {
+        // Completion belongs to validation, not to the encoder's last report.
+        let last = min(990, max(0, previous))
+        guard fraction.isFinite else { return last }
+        let measured = Int64((min(1, max(0, Double(fraction))) * Double(progressTotal)).rounded(.down))
+        return max(last, min(990, measured))
+    }
+
+    static func text(_ value: String) -> String? {
+        let clean = String(value.prefix(4096)).replacingOccurrences(of: "\0", with: "")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !clean.isEmpty, clean.utf8.count <= 32768 else { return nil }
+        return clean
+    }
+
+    static func metadataMatches(expected: String?, actual: [String]) -> Bool {
+        guard let expected else { return true }
+        let values = actual.compactMap(text)
+        return !values.isEmpty && values.allSatisfy { $0 == expected }
+    }
+
+    enum ArtworkKind: Equatable { case jpeg, png }
+
+    static func artworkKind(_ data: Data) -> ArtworkKind? {
+        guard data.count <= 5 * 1024 * 1024 else { return nil }
+        if data.starts(with: [0xFF, 0xD8, 0xFF]) { return .jpeg }
+        if data.starts(with: [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A]) { return .png }
+        return nil
+    }
+}

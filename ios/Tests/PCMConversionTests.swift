@@ -27,6 +27,11 @@ guard let durationStart = models.range(of: "enum RecordingDurationPolicy {"),
     fatalError("Production duration policy not found")
 }
 let durationPolicy = String(models[durationStart.lowerBound..<durationEnd.lowerBound])
+let exportModels = try String(contentsOf: root.appendingPathComponent("ios/MP3Shelf/Models/DownloadedAudioSignature.swift"), encoding: .utf8)
+guard let exportPolicyStart = exportModels.range(of: "enum NativeExportPolicy {") else {
+    fatalError("Production export policy not found")
+}
+let exportPolicy = String(exportModels[exportPolicyStart.lowerBound...])
 let proof = try String(contentsOf: root.appendingPathComponent("ios/MP3Shelf/Services/DownloadPathProof.swift"), encoding: .utf8)
 guard let decodeStart = proof.range(of: "let decoded = try await Task.detached(priority: .utility) {"),
       let decodeEnd = proof.range(of: "\n            }.value", range: decodeStart.upperBound..<proof.endIndex) else {
@@ -53,6 +58,7 @@ enum MusicLibraryError: Error {
 __CONVERTER__
 __M4A_CONVERTER__
 __DURATION_POLICY__
+__EXPORT_POLICY__
 __STORAGE_PROBE__
 @main enum PCMConversionTests {
     static func main() async throws {
@@ -117,9 +123,12 @@ __STORAGE_PROBE__
 
         let nativeM4A = folder.appendingPathComponent("native.m4a")
         let cover = Data(base64Encoded: "iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAIAAACQkWg2AAAAGUlEQVR4nGNUaDjBQApgIkn1qIZRDUNKAwB/VAGIltbA0QAAAABJRU5ErkJggg==")!
+        let exportProgress = Progress()
         try await ShelfM4AConversion.encode(converted, to: nativeM4A, expectedDuration: 2,
             title: "Été 夜", artist: "Artist", album: "Album", artwork: cover,
-            progress: Progress())
+            progress: exportProgress)
+        check(exportProgress.completedUnitCount == NativeExportPolicy.progressTotal &&
+              exportProgress.fractionCompleted == 1, "M4A reaches 100 percent only after validation")
         let aac = try AVAudioFile(forReading: nativeM4A)
         check(aac.fileFormat.streamDescription.pointee.mFormatID == kAudioFormatMPEG4AAC,
               "native output is actual AAC")
@@ -224,6 +233,7 @@ let file = temporary.appendingPathComponent("Tests.swift")
 try fixture.replacingOccurrences(of: "__CONVERTER__", with: converter)
     .replacingOccurrences(of: "__M4A_CONVERTER__", with: m4aConverter)
     .replacingOccurrences(of: "__DURATION_POLICY__", with: durationPolicy)
+    .replacingOccurrences(of: "__EXPORT_POLICY__", with: exportPolicy)
     .replacingOccurrences(of: "__PROOF_DECODE__", with: proofDecode)
     .replacingOccurrences(of: "__STORAGE_PROBE__", with: storageProbe)
     .write(to: file, atomically: true, encoding: .utf8)

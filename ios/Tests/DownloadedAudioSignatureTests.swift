@@ -8,6 +8,27 @@ enum DownloadedAudioSignatureTests {
     }
 
     static func main() throws {
+        let progressCases: [(Float, Int64, Int64)] = [
+            (0, 0, 0), (0.5, 0, 500), (0.25, 500, 500), (1, 0, 990),
+            (2, 0, 990), (-1, 0, 0), (.nan, 500, 500), (.infinity, 500, 500),
+            (0, 1000, 990), (0, -1, 0)
+        ]
+        for (fraction, previous, expected) in progressCases {
+            check(NativeExportPolicy.progressUnits(fraction: fraction, previous: previous) == expected,
+                  "measured export progress is bounded and monotonic")
+        }
+        check(NativeExportPolicy.text(" \0Été 夜 \n") == "Été 夜", "Unicode metadata survives normalization")
+        check(NativeExportPolicy.text(" \0 \n") == nil, "empty metadata omitted")
+        check(NativeExportPolicy.text(String(repeating: "a", count: 5000))?.count == 4096, "text limit")
+        check(NativeExportPolicy.text(String(repeating: "a" + String(repeating: "\u{0301}", count: 20), count: 4096)) == nil, "encoded text byte limit")
+        check(NativeExportPolicy.metadataMatches(expected: "Été 夜", actual: ["Été 夜"]), "metadata round trip")
+        check(!NativeExportPolicy.metadataMatches(expected: "Été 夜", actual: []), "missing metadata rejected")
+        check(!NativeExportPolicy.metadataMatches(expected: "Été 夜", actual: ["Été 夜", "Other"]), "contradictory output tags rejected")
+        check(NativeExportPolicy.metadataMatches(expected: nil, actual: []), "optional empty metadata allowed")
+        check(NativeExportPolicy.artworkKind(Data([255, 216, 255, 217])) == .jpeg, "JPEG magic")
+        check(NativeExportPolicy.artworkKind(Data([137, 80, 78, 71, 13, 10, 26, 10])) == .png, "PNG magic")
+        check(NativeExportPolicy.artworkKind(Data("GIF89a".utf8)) == nil, "unsupported original format requires normalization")
+        check(NativeExportPolicy.artworkKind(Data([255, 216, 255]) + Data(repeating: 0, count: 5 * 1024 * 1024)) == nil, "artwork byte limit")
         let preferences: [(String?, Bool, NativeDownloadOutput)] = [
             (nil, false, .mp3), (nil, true, .preserveM4A), ("", true, .preserveM4A),
             ("unknown", false, .mp3), ("m4a", false, .m4a), ("mp3", true, .mp3),

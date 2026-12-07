@@ -1,5 +1,6 @@
 import AVFoundation
 import CoreMedia
+import ImageIO
 import ShelfEncoder
 import Foundation
 import Combine
@@ -1390,6 +1391,24 @@ final class MusicLibrary: ObservableObject {
         BackgroundAudioDownloader.shared.stopTransfers(for: playlistID)
     }
 
+    /// Preserve supported artwork byte-for-byte. Other decodable image formats
+    /// are normalized to a bounded JPEG thumbnail rather than discarded.
+    private func supportedEmbeddedArtwork(_ data: Data) -> Data? {
+        guard !data.isEmpty, data.count <= 5 * 1024 * 1024,
+              let source = CGImageSourceCreateWithData(data as CFData,
+                [kCGImageSourceShouldCache: false] as CFDictionary),
+              let thumbnail = CGImageSourceCreateThumbnailAtIndex(source, 0, [
+                kCGImageSourceCreateThumbnailFromImageAlways: true,
+                kCGImageSourceThumbnailMaxPixelSize: 1024,
+                kCGImageSourceCreateThumbnailWithTransform: true,
+                kCGImageSourceShouldCacheImmediately: true
+              ] as CFDictionary) else { return nil }
+        if NativeExportPolicy.artworkKind(data) != nil { return data }
+        guard let jpeg = UIImage(cgImage: thumbnail).jpegData(compressionQuality: 0.88),
+              NativeExportPolicy.artworkKind(jpeg) == .jpeg else { return nil }
+        return jpeg
+    }
+
     /// A filename or search-result title is not evidence of recording identity.
     /// If the media file explicitly tags a different title/artist, reject it
     /// rather than overwrite those tags with the playlist's desired metadata.
@@ -1448,11 +1467,13 @@ final class MusicLibrary: ObservableObject {
                 let sourceAlbum = AVMetadataItem.metadataItems(from: metadata,
                     withKey: AVMetadataKey.commonKeyAlbumName, keySpace: .common).first?.stringValue ?? ""
                 let album = wish.album.isEmpty ? sourceAlbum : wish.album
-                let artwork = AVMetadataItem.metadataItems(from: metadata,
-                    withKey: AVMetadataKey.commonKeyArtwork, keySpace: .common).first?.dataValue
-                let validArtwork = artwork.flatMap { data -> Data? in
-                    guard data.count <= 5 * 1024 * 1024, UIImage(data: data) != nil else { return nil }
-                    return data
+                var validArtwork: Data?
+                for item in AVMetadataItem.metadataItems(from: metadata,
+                    withKey: AVMetadataKey.commonKeyArtwork, keySpace: .common) {
+                    if let data = item.dataValue, let supported = supportedEmbeddedArtwork(data) {
+                        validArtwork = supported
+                        break
+                    }
                 }
                 switch action {
                 case .keepOriginal: break
@@ -2290,6 +2311,7 @@ enum MusicLibraryError: LocalizedError {
 /// Native AAC/M4A export. The caller owns a unique temporary destination
 /// and removes it after either successful import or failure.
 private enum ShelfM4AConversion {
+    @MainActor
     static func encode(_ source: URL, to destination: URL, expectedDuration: TimeInterval?,
                        title: String, artist: String, album: String, artwork: Data?,
                        progress: Progress) async throws {
@@ -2313,39 +2335,50 @@ private enum ShelfM4AConversion {
         exporter.outputURL = destination
         exporter.outputFileType = .m4a
         var metadata: [AVMetadataItem] = []
-        func appendText(_ identifier: AVMetadataIdentifier, _ value: String) {
-            let clean = String(value.prefix(4096)).replacingOccurrences(of: "\0", with: "")
-            guard !clean.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
-                  clean.utf8.count <= 32768 else { return }
+        let fields: [(AVMetadataIdentifier, AVMetadataKey, String?)] = [
+            (.iTunesMetadataSongName, .commonKeyTitle, NativeExportPolicy.text(title)),
+            (.iTunesMetadataArtist, .commonKeyArtist, NativeExportPolicy.text(artist)),
+            (.iTunesMetadataAlbum, .commonKeyAlbumName, NativeExportPolicy.text(album))
+        ]
+        for (identifier, _, value) in fields {
+            guard let value else { continue }
             let item = AVMutableMetadataItem()
             item.identifier = identifier
-            item.value = clean as NSString
+            item.value = value as NSString
             item.dataType = kCMMetadataBaseDataType_UTF8 as String
             metadata.append(item)
         }
-        appendText(.iTunesMetadataSongName, title)
-        appendText(.iTunesMetadataArtist, artist)
-        appendText(.iTunesMetadataAlbum, album)
-        if let artwork, artwork.count <= 5 * 1024 * 1024 {
-            let type: String?
-            if artwork.starts(with: [0xFF, 0xD8, 0xFF]) { type = kCMMetadataBaseDataType_JPEG as String }
-            else if artwork.starts(with: [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A]) {
-                type = kCMMetadataBaseDataType_PNG as String
-            } else { type = nil }
-            if let type {
-                let item = AVMutableMetadataItem()
-                item.identifier = .iTunesMetadataCoverArt
-                item.value = artwork as NSData
-                item.dataType = type
-                metadata.append(item)
-            }
+        var expectsArtwork = false
+        if let artwork, let kind = NativeExportPolicy.artworkKind(artwork) {
+            let item = AVMutableMetadataItem()
+            item.identifier = .iTunesMetadataCoverArt
+            item.value = artwork as NSData
+            item.dataType = kind == .jpeg ? kCMMetadataBaseDataType_JPEG as String : kCMMetadataBaseDataType_PNG as String
+            metadata.append(item)
+            expectsArtwork = true
         }
         exporter.metadata = metadata
-        // Do not report export-session progress as decoded PCM frames.
-        progress.totalUnitCount = 0
+        // Poll the exporter's measured progress, not an estimated timer.
+        // Remain below 100% until output duration and metadata are validated.
+        progress.totalUnitCount = NativeExportPolicy.progressTotal
         progress.completedUnitCount = 0
         progress.cancellationHandler = { [weak exporter] in exporter?.cancelExport() }
-        defer { progress.cancellationHandler = nil }
+        let monitor = Task { @MainActor in
+            while !Task.isCancelled {
+                if progress.isCancelled {
+                    exporter.cancelExport()
+                    return
+                }
+                progress.completedUnitCount = NativeExportPolicy.progressUnits(
+                    fraction: exporter.progress, previous: progress.completedUnitCount)
+                do { try await Task.sleep(nanoseconds: 200_000_000) }
+                catch { return }
+            }
+        }
+        defer {
+            monitor.cancel()
+            progress.cancellationHandler = nil
+        }
         try await withTaskCancellationHandler(operation: {
             guard !progress.isCancelled else { throw CancellationError() }
             await exporter.export()
@@ -2358,6 +2391,23 @@ private enum ShelfM4AConversion {
             guard RecordingDurationPolicy.agrees(measured: saved.duration, expected: duration) else {
                 throw MusicLibraryError.recordingDurationMismatch
             }
+            let written = try await AVURLAsset(url: destination).load(.commonMetadata)
+            let textMatches = fields.allSatisfy { _, key, expected in
+                let values = AVMetadataItem.metadataItems(from: written, withKey: key,
+                    keySpace: .common).compactMap(\.stringValue)
+                return NativeExportPolicy.metadataMatches(expected: expected, actual: values)
+            }
+            let coverMatches = !expectsArtwork || AVMetadataItem.metadataItems(from: written,
+                withKey: AVMetadataKey.commonKeyArtwork, keySpace: .common)
+                .compactMap(\.dataValue).contains { NativeExportPolicy.artworkKind($0) != nil }
+            guard textMatches, coverMatches else {
+                throw NSError(domain: "MP3Shelf.OutputMetadata", code: 1,
+                    userInfo: [NSLocalizedDescriptionKey: "The converted M4A metadata could not be verified."])
+            }
+            try Task.checkCancellation()
+            guard !progress.isCancelled else { throw CancellationError() }
+            monitor.cancel()
+            progress.completedUnitCount = NativeExportPolicy.progressTotal
         }, onCancel: { progress.cancel() })
     }
 }

@@ -35,10 +35,12 @@ enum AudioDownloadDiagnostics {
         var current = error as NSError
         var libraryWriteFailed = false
         var encoderWriteFailed = false
+        var outputMetadataFailed = false
         // Bound traversal even if an unusual error has cyclic underlying data.
         for _ in 0..<4 {
             if current.domain == PersistedLibrary.writeFailureDomain { libraryWriteFailed = true }
             if current.domain == "MP3Shelf.EncoderStorage" { encoderWriteFailed = true }
+            if current.domain == "MP3Shelf.OutputMetadata" { outputMetadataFailed = true }
             if current.domain == NSCocoaErrorDomain {
                 if current.code == CocoaError.Code.fileWriteOutOfSpace.rawValue {
                     return "Not enough space on this iPhone. Free storage and retry."
@@ -56,6 +58,9 @@ enum AudioDownloadDiagnostics {
             guard let underlying = current.userInfo[NSUnderlyingErrorKey] as? NSError else { break }
             current = underlying
         }
+        if outputMetadataFailed {
+            return "The converted audio metadata could not be verified. Change output format or retry saving; the downloaded audio is retained."
+        }
         if encoderWriteFailed {
             return "The converted audio could not be written on this iPhone. Check local storage access and retry."
         }
@@ -63,13 +68,13 @@ enum AudioDownloadDiagnostics {
     }
 
     /// A downloaded file can be saved again without another network request
-    /// when the failure is local storage rather than recording validation.
+    /// when the failure is local storage or output metadata rather than source identity.
     static func stagedStorageFailureMessage(for error: Error) -> String? {
         storageMessage(error)
     }
 
     static func shouldTryAlternateSource(for error: Error) -> Bool {
-        // Another network download cannot resolve local disk/access failures.
+        // Another network download cannot resolve local disk/access or export-metadata failures.
         storageMessage(error) == nil
     }
 

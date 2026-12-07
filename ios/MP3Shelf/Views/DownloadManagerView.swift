@@ -347,14 +347,14 @@ private struct DownloadTicketRow: View {
                 }
                 if transfers.isFinalizing(ticket.id) {
                     TimelineView(.periodic(from: .now, by: 0.5)) { _ in
-                        if let fraction = transfers.decodedFrameFraction(ticket.id), fraction < 1 {
+                        if let fraction = transfers.conversionFraction(ticket.id), fraction < 1 {
                             ProgressView(value: fraction) {
                                 Text("Encoding audio")
                             } currentValueLabel: {
                                 Text(fraction, format: .percent.precision(.fractionLength(0)))
                             }
                             .tint(ShelfTheme.mint)
-                            .accessibilityLabel("Decoded audio frames for \(ticket.requested.title)")
+                            .accessibilityLabel("Audio conversion progress for \(ticket.requested.title)")
                         } else {
                             ProgressView().tint(ShelfTheme.mint)
                                 .accessibilityLabel("Finalizing audio for \(ticket.requested.title)")
