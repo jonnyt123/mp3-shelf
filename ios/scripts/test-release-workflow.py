@@ -30,6 +30,11 @@ class ReleaseWorkflowTests(unittest.TestCase):
         # This suite tests shell orchestration, not CryptoKit/Swift itself.
         self.script.with_name("test-native-preflight-policies.py").write_text(
             "import os, sys\nsys.exit(12 if os.environ.get('FAIL_DOWNLOADER_POLICY') else 0)\n")
+        fixture_dir = self.root / "ios/Tests"
+        fixture_dir.mkdir(parents=True)
+        (fixture_dir / "test-openverse-discovery.py").write_text(
+            "import os, sys\nsys.exit(14 if os.environ.get('FAIL_OPENVERSE') else 0)\n")
+        (fixture_dir / "test-manual-download-cancellation.py").write_text("import sys\nsys.exit(0)\n")
         self.bin = self.base / "tools"
         self.bin.mkdir()
         for command in ["mkdir", "dirname", "date", "tee", "cp", "git"]:
@@ -120,7 +125,7 @@ elif os.environ.get("FAIL_BUILD") and "Release" in args and "iphonesimulator" in
     def test_test_mode_runs_all_native_suites_and_matching_core(self):
         self.compiler()
         self.assertEqual(self.run_runner("--tests-only").returncode, 0)
-        expected = "playback-order playback-interruptions downloaded-audio-signature downloaded-audio-format playlist-parser lyrics-parser authorized-audio-sources catalog-retry-policy catalog-origin-safety downloader-policy-runtime discovery-resume portable-backup recording-matching-core recording-matcher"
+        expected = "playback-order playback-interruptions downloaded-audio-signature downloaded-audio-format playlist-parser lyrics-parser authorized-audio-sources catalog-retry-policy catalog-origin-safety downloader-policy-runtime openverse-pagination-runtime manual-download-contract discovery-resume portable-backup recording-matching-core recording-matcher"
         self.assertIn("Completed checks: " + expected, self.report())
         self.assertIn("Failure reason: none", self.report())
         self.assertIn("physical iPhone acceptance: NOT TESTED", self.report())
@@ -131,6 +136,41 @@ elif os.environ.get("FAIL_BUILD") and "Release" in args and "iphonesimulator" in
         self.assertEqual(self.run_runner("--tests-only").returncode, 12)
         self.assertIn("Step downloader-policy-runtime failed", self.report())
         self.assertNotIn("discovery-resume", self.report().split("Completed checks: ")[1].splitlines()[0])
+
+    def test_openverse_failure_stops_release_verification(self):
+        self.compiler()
+        self.env["FAIL_OPENVERSE"] = "1"
+        self.assertEqual(self.run_runner("--tests-only").returncode, 14)
+        self.assertIn("Step openverse-pagination-runtime failed", self.report())
+        self.assertNotIn("manual-download-contract", self.report().split("Completed checks: ")[1].splitlines()[0])
+
+    def test_native_audio_integration_failure_stops_smoke_before_install(self):
+        self.compiler()
+        self.xcode()
+        self.tool("xcodebuild", f"#!{sys.executable}\n" + '''
+import pathlib, sys
+args = sys.argv[1:]
+if "-derivedDataPath" in args and "Debug" in args:
+    derived = pathlib.Path(args[args.index("-derivedDataPath") + 1])
+    (derived / "Build/Products/Debug-iphonesimulator/MP3Shelf.app").mkdir(parents=True)
+''')
+        self.tool("xcrun", f"#!{sys.executable}\n" + '''
+import json, sys
+args = sys.argv[1:]
+if args[:2] == ["simctl", "list"]:
+    print(json.dumps({"devices": {"fixture": [{"name": "iPhone Fixture", "isAvailable": True, "udid": "fixture-device"}]}}))
+elif args[:1] == ["swift"]:
+    assert args[1].endswith("/ios/Tests/PCMConversionTests.swift")
+    assert args[2].endswith("/Debug-iphonesimulator")
+    assert args[3] == "fixture-device"
+    sys.exit(13)
+elif args[:2] == ["simctl", "install"]:
+    sys.exit(99)
+''')
+        self.assertEqual(self.run_runner("--smoke").returncode, 13)
+        report = self.report()
+        self.assertIn("Step native-audio-integration failed", report)
+        self.assertNotIn("simulator-install", report.split("Completed checks: ")[1].splitlines()[0])
 
     def test_explicit_unusable_xcode_selection_is_not_silently_overridden(self):
         self.xcode()

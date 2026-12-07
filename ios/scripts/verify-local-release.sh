@@ -16,9 +16,10 @@ Default: all twelve Swift regression suites, downloader policy fixtures, the C m
 simulator Release and physical-iPhone arm64 Release builds.
 --tests-only: run Swift regressions (codec tests require macOS AVFoundation).
 --builds-only: compile all three native configurations, skip Swift suites.
---smoke: run the default checks, then launch the Debug app on a local
-         iPhone Simulator and capture eight UI snapshots. Requires installed
-         compatible simulator runtime; does not substitute for iPhone QA.
+--smoke: run the default checks, then execute native MP3/M4A conversion,
+         metadata and full-decode regressions on a local iPhone Simulator.
+         Launch the Debug app and capture eight UI snapshots. Requires an
+         installed compatible simulator runtime; does not substitute for iPhone QA.
 
 Latest report: ios/build/local-release/QA_RECORD.md (Git-ignored).
 Each invocation keeps its logs under ios/build/local-release/runs/.
@@ -219,6 +220,8 @@ if [[ "$MODE" != builds ]]; then
   # macOS Swift against both deterministic fixture executables. Full Xcode
   # builds still validate the entire downloader and DEBUG device instrumentation.
   run_step downloader-policy-runtime python3 ios/scripts/test-native-preflight-policies.py
+  run_step openverse-pagination-runtime python3 ios/Tests/test-openverse-discovery.py
+  run_step manual-download-contract python3 ios/Tests/test-manual-download-cancellation.py
   run_suite discovery-resume \
     ios/MP3Shelf/Models/MusicModels.swift \
     ios/MP3Shelf/Models/SourceDiscoveryJob.swift \
@@ -280,6 +283,11 @@ sys.exit(1)
   FAILURE_REASON=""
   xcrun simctl boot "$SIMULATOR" 2>/dev/null || true
   run_step simulator-boot xcrun simctl bootstatus "$SIMULATOR" -b
+  # A successful Xcode build or UI snapshot cannot prove audio conversion.
+  # Execute the actual production AVFoundation/encoder fixture before
+  # installation or screenshots; a failed fixture must fail smoke.
+  run_step native-audio-integration xcrun swift "$ROOT/ios/Tests/PCMConversionTests.swift" \
+    "$DERIVED/Build/Products/Debug-iphonesimulator" "$SIMULATOR"
   run_step simulator-install xcrun simctl install "$SIMULATOR" "$APP"
   mkdir -p "$RUN_OUT/screenshots"
   for tab in listen playlists add-music settings downloads filled-library search player; do

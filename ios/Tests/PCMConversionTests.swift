@@ -279,9 +279,21 @@ func run(_ arguments: [String]) throws {
     }
 }
 let executable = temporary.appendingPathComponent("tests")
+let encoderObjects = ["ShelfEncoder.o", "LAME.o"].map { products.appendingPathComponent($0) }
+for object in encoderObjects {
+    guard FileManager.default.fileExists(atPath: object.path) else {
+        fatalError("Missing built native encoder object: \(object.path)")
+    }
+}
+#if arch(arm64)
+let simulatorTarget = "arm64-apple-ios17.0-simulator"
+#elseif arch(x86_64)
+let simulatorTarget = "x86_64-apple-ios17.0-simulator"
+#else
+fatalError("Unsupported host architecture for the iPhone Simulator regression")
+#endif
 try run(["xcrun", "--sdk", "iphonesimulator", "swiftc", "-parse-as-library",
-         "-target", "arm64-apple-ios17.0-simulator", "-I", temporary.path, file.path,
-         products.appendingPathComponent("ShelfEncoder.o").path,
-         products.appendingPathComponent("LAME.o").path, "-o", executable.path])
+         "-target", simulatorTarget, "-I", temporary.path, file.path,
+         encoderObjects[0].path, encoderObjects[1].path, "-o", executable.path])
 try run(["xcrun", "simctl", "spawn", device, executable.path,
          root.appendingPathComponent("ios/Tests/Fixtures/transfer-tone.m4a").path])
