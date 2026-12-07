@@ -1191,12 +1191,14 @@ final class BackgroundAudioDownloader: NSObject, ObservableObject, URLSessionDow
         #if DEBUG && targetEnvironment(simulator)
         if url.scheme == "http", url == DownloadPathProof.fixtureDownloadURL { return true }
         #endif
-        guard url.scheme?.lowercased() == "https", let host = url.host?.lowercased(),
-              !host.isEmpty, url.user == nil, url.password == nil else { return false }
+        guard url.scheme?.lowercased() == "https", let rawHost = url.host?.lowercased(),
+              url.user == nil, url.password == nil else { return false }
+        let host = rawHost.trimmingCharacters(in: CharacterSet(charactersIn: "."))
+        guard !host.isEmpty else { return false }
         if host == "googlevideo.com" || host.hasSuffix(".googlevideo.com") {
             return AudioSourceLinks.isResolvedAudioURL(url)
         }
-        for blocked in ["spotify.com", "spotifycdn.com", "scdn.co", "jamendo.com", "youtube.com", "googlevideo.com"] {
+        for blocked in ["spotify.com", "spotifycdn.com", "scdn.co", "jamendo.com", "youtube.com", "youtu.be", "googlevideo.com"] {
             if host == blocked || host.hasSuffix("." + blocked) { return false }
         }
         return true

@@ -1067,6 +1067,16 @@ enum AudioSourceFinderTests {
         let insecureSource = AudioCatalogMatch(
             downloadURL: URL(string: "http://insecure.example/song.mp3")!,
             itemURL: firstSource.itemURL, licenseURL: nil, sourceName: "Insecure")
+        let rejectedURLs = ["https://spotify.com./song.mp3", "https://youtu.be/audio",
+            "https://name:password@first.example/song.mp3", "https://first.example:8080/song.mp3",
+            "https://first.example/song.mp3#fragment"]
+        let rejectedSources = rejectedURLs.map {
+            AudioCatalogMatch(downloadURL: URL(string: $0)!, itemURL: firstSource.itemURL,
+                              licenseURL: nil, sourceName: "Rejected persisted candidate")
+        }
+        verify(AudioSourceFinder.nextAlternative(to: firstSource.downloadURL,
+            from: rejectedSources, at: Date(timeIntervalSince1970: 100)) == nil,
+            "persisted sources cannot bypass catalog URL checks")
         let restoredFallback = AudioSourceFinder.nextAlternative(to: firstSource.downloadURL,
             from: [duplicateFirst, secondSource, duplicateFirst, secondSource, expiredAAC,
                    insecureSource, thirdSource, secondSource], at: Date(timeIntervalSince1970: 100))

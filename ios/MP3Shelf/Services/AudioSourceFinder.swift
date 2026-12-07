@@ -19,6 +19,14 @@ enum CatalogURLPolicy {
                        "youtube.com", "youtu.be", "googlevideo.com"]
         return !blocked.contains { host == $0 || host.hasSuffix("." + $0) }
     }
+
+    /// Persisted alternatives must meet the current catalog policy too.
+    /// Preserve the existing separately resolved audio-link admission rule.
+    static func permitsAlternative(_ url: URL, at date: Date) -> Bool {
+        guard url.fragment == nil else { return false }
+        return (permits(url) || AudioSourceLinks.isResolvedAudioURL(url)) &&
+            !AudioSourceLinks.hasExpired(url, at: date)
+    }
 }
 
 /// Catalog discovery uses actual public file listings and recording metadata.
@@ -1496,8 +1504,7 @@ extension AudioSourceFinder {
         -> (source: AudioCatalogMatch, remaining: [AudioCatalogMatch])? {
         var seen: Set<URL> = [currentURL]
         let eligible = remaining.filter {
-            $0.downloadURL.scheme?.lowercased() == "https" &&
-                !AudioSourceLinks.hasExpired($0.downloadURL, at: date) &&
+            CatalogURLPolicy.permitsAlternative($0.downloadURL, at: date) &&
                 seen.insert($0.downloadURL).inserted
         }
         guard let next = eligible.first else { return nil }
