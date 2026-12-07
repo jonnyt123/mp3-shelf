@@ -18,8 +18,10 @@ check(implementation.contains("for fieldSearch in [true, false]"),
       "both focused and broad queries are inspected")
 check(implementation.contains("for page in 1...maxOpenversePages"),
       "each query has a bounded page budget")
-check(implementation.contains("candidates[match.downloadURL.absoluteString] = match"),
-      "candidate identities are deduplicated across pages")
+check(implementation.contains("let key = match.downloadURL.absoluteString") &&
+      implementation.contains("candidates[key] = match") &&
+      implementation.contains("!consistentOpenverseDuplicate(previous, match)"),
+      "candidate identities are deduplicated only when attribution agrees")
 check(implementation.contains("if candidates.count > 1 { return nil }"),
       "different recordings are not selected automatically")
 check(implementation.contains("if let firstSearchError { throw firstSearchError }"),

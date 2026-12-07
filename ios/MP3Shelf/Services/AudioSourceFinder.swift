@@ -1245,8 +1245,11 @@ extension AudioSourceFinder {
         // A response without page_count cannot prove that the index did not
         // omit another version. Do not auto-select a recording from a partial
         // catalog inventory, even if the returned page is short.
-        guard let count = pageCount, count >= page, count > 0,
+        guard let count = pageCount,
               expectedPageCount == nil || expectedPageCount == count else { return false }
+        // A zero-page inventory is a healthy empty first page, not an outage.
+        if count == 0 { return page == 1 && returned == 0 && expectedPageCount == nil }
+        guard count >= page, count > 0 else { return false }
         // Empty intermediate pages and full pages with contradictory totals
         // cannot establish an unambiguous recording inventory.
         if page < count && returned == 0 { return false }

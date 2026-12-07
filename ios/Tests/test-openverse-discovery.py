@@ -6,13 +6,18 @@ import tempfile
 import sys
 
 source = Path(sys.argv[1] if len(sys.argv) > 1 else 'ios/MP3Shelf/Services/AudioSourceFinder.swift').read_text()
-start = source.index('    static func findOpenverse(for wish: PlaylistWish,')
+start = source.index('    static func consistentOpenverseDuplicate(')
 end = source.index('    // Wikimedia Commons', start)
 body = source[start:end]
 harness = r'''
 import Foundation
 struct PlaylistWish { var artist = "Artist"; var title = "Song" }
-struct AudioCatalogMatch { let downloadURL: URL }
+struct AudioCatalogMatch {
+    let downloadURL: URL
+    let itemURL: URL
+    let licenseURL: URL? = nil
+    let sourceName: String
+}
 struct Item {
     var title = "Song", creator = "Artist"
     var url: String
@@ -21,6 +26,7 @@ struct Item {
 }
 struct OpenverseResponse { var results: [Item]; var page_count: Int? }
 enum Failure: Error { case provider }
+enum SourceError: Error { case catalogsUnavailable([String]) }
 @MainActor enum AudioSourceFinder {
     static let maxOpenversePages = 2
     static var pages: [String: OpenverseResponse] = [:]
@@ -42,7 +48,8 @@ enum Failure: Error { case provider }
         source: String, filesize: Int, wish: PlaylistWish) -> AudioCatalogMatch? {
         // Candidate eligibility has its own production tests. This fixture isolates inventory traversal.
         guard title == wish.title, creator == wish.artist else { return nil }
-        return AudioCatalogMatch(downloadURL: URL(string: download)!)
+        let url = URL(string: download)!
+        return AudioCatalogMatch(downloadURL: url, itemURL: URL(string: landing) ?? url, sourceName: source)
     }
 __BODY__
 }
@@ -59,7 +66,7 @@ __BODY__
             precondition(condition, "FAIL: " + label); print("PASS: " + label)
         }
         reset()
-        AudioSourceFinder.pages = ["/focused/1": page(["a"], 2), "/focused/2": page(["b"])]
+        AudioSourceFinder.pages = ["/focused/1": page(["a"], 2), "/focused/2": page(["b"], 2)]
         let later = try await AudioSourceFinder.findOpenverse(for: PlaylistWish())
         check(later == nil && AudioSourceFinder.calls == ["/focused/1", "/focused/2"], "later page ambiguity blocks selection")
         reset()
@@ -67,7 +74,7 @@ __BODY__
         let broad = try await AudioSourceFinder.findOpenverse(for: PlaylistWish())
         check(broad == nil && AudioSourceFinder.calls.count == 2, "broad query ambiguity blocks selection")
         reset()
-        AudioSourceFinder.pages = ["/focused/1": page(["a"], 2), "/focused/2": page(["a"]), "/broad/1": page(["a"])]
+        AudioSourceFinder.pages = ["/focused/1": page(["a"], 2), "/focused/2": page(["a"], 2), "/broad/1": page(["a"])]
         let duplicate = try await AudioSourceFinder.findOpenverse(for: PlaylistWish())
         check(duplicate?.downloadURL.lastPathComponent == "a" && AudioSourceFinder.calls.count == 3, "duplicate recording remains eligible after both queries")
         reset()
@@ -81,9 +88,31 @@ __BODY__
         do { _ = try await AudioSourceFinder.findOpenverse(for: PlaylistWish()); fatalError("cancellation swallowed") }
         catch is CancellationError { check(AudioSourceFinder.calls.count == 1, "cancellation stops further requests") }
         reset()
-        AudioSourceFinder.pages = ["/focused/1": page([], 100), "/focused/2": page([], 100), "/broad/1": page([], 100), "/broad/2": page([], 100)]
+        AudioSourceFinder.pages = ["/focused/1": page(["a"], 100), "/focused/2": page(["a"], 100)]
+        do { _ = try await AudioSourceFinder.findOpenverse(for: PlaylistWish()); fatalError("incomplete inventory accepted") }
+        catch SourceError.catalogsUnavailable { check(AudioSourceFinder.calls.count == 2, "over-budget inventory stops and remains retryable") }
+        reset()
+        AudioSourceFinder.pages = ["/focused/1": page([], 0), "/broad/1": page([], 0)]
         let absent = try await AudioSourceFinder.findOpenverse(for: PlaylistWish())
-        check(absent == nil && AudioSourceFinder.calls.count == 4, "traffic respects four-request budget")
+        check(absent == nil && AudioSourceFinder.calls.count == 2, "zero-page catalog results are healthy misses")
+        reset()
+        AudioSourceFinder.pages = ["/focused/1": page([], 0), "/broad/1": page(["a"])]
+        let recovered = try await AudioSourceFinder.findOpenverse(for: PlaylistWish())
+        check(recovered?.downloadURL.lastPathComponent == "a", "empty focused query does not hide a broad-query match")
+        reset()
+        AudioSourceFinder.pages = ["/focused/1": page(["a"], 0)]
+        do { _ = try await AudioSourceFinder.findOpenverse(for: PlaylistWish()); fatalError("contradictory zero-page result accepted") }
+        catch SourceError.catalogsUnavailable { check(AudioSourceFinder.calls.count == 1, "zero pages with results is inconsistent") }
+        reset()
+        AudioSourceFinder.pages = ["/focused/1": page(["a"], 2), "/focused/2": page(["a"], 1)]
+        do { _ = try await AudioSourceFinder.findOpenverse(for: PlaylistWish()); fatalError("changing totals accepted") }
+        catch SourceError.catalogsUnavailable { check(AudioSourceFinder.calls.count == 2, "changing page totals fail closed") }
+        reset()
+        var conflicting = Item(url: "https://audio.example/a")
+        conflicting.foreign_landing_url = "https://publisher.example/different"
+        AudioSourceFinder.pages = ["/focused/1": page(["a"]), "/broad/1": OpenverseResponse(results: [conflicting], page_count: 1)]
+        do { _ = try await AudioSourceFinder.findOpenverse(for: PlaylistWish()); fatalError("conflicting attribution accepted") }
+        catch SourceError.catalogsUnavailable { check(AudioSourceFinder.calls.count == 2, "same URL with conflicting publisher metadata fails closed") }
         reset()
         let empty = try await AudioSourceFinder.findOpenverse(for: PlaylistWish(artist: ""))
         check(empty == nil && AudioSourceFinder.calls.isEmpty, "missing identity performs no request")
