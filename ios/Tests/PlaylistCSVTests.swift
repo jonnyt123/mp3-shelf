@@ -128,7 +128,7 @@ enum PlaylistCSVTests {
               "short previews never replace full-length playlist recordings")
         let smallDifference = PlaylistWish(title: owned.title, artist: owned.artist,
                                            album: owned.album, spotifyURL: nil,
-                                           durationSeconds: 15.9)
+                                           durationSeconds: 12.3)
         check(MusicMatching.reusableOfflineTrack(for: smallDifference, in: [owned])?.id == owned.id,
               "minor duration metadata rounding does not force a duplicate download")
         check(MusicMatching.reusableOfflineTrack(for: savedWish, in: [owned, owned]) == nil,
@@ -168,7 +168,25 @@ enum PlaylistCSVTests {
                                    fileName: "full2.mp3", originalFileName: "full2.mp3", duration: 12.5)
         check(MusicMatching.reusableOfflineTrack(for: savedWish, in: [owned, otherFull]) == nil,
               "two compatible full-length recordings remain ambiguous")
-        check(MusicMatching.matchingTrack(for: wishes[0], in: [owned])?.id == owned.id, "artist list matching")
+        check(MusicMatching.matchingTrack(for: wishes[0], in: [owned]) == nil,
+              "unstructured artist list does not prove the lead artist")
+        var structuredCredit = wishes[0]
+        structuredCredit.artistNames = ["Singer", "Another"]
+        check(MusicMatching.matchingTrack(for: structuredCredit, in: [owned])?.id == owned.id,
+              "explicit primary artist list permits offline reuse")
+        let similarArtist = MusicTrack(title: owned.title, artist: "Singer Tribute", album: owned.album,
+            fileName: "tribute.mp3", originalFileName: "tribute.mp3", duration: 12)
+        check(MusicMatching.reusableOfflineTrack(for: savedWish, in: [similarArtist]) == nil,
+              "a similar artist name cannot satisfy the requested recording")
+        let alternateEdit = MusicTrack(title: owned.title, artist: owned.artist, album: owned.album,
+            fileName: "edit.mp3", originalFileName: "edit.mp3", duration: 15.9)
+        check(MusicMatching.reusableOfflineTrack(for: savedWish, in: [alternateEdit]) == nil,
+              "short recording reuses the same strict duration tolerance as source verification")
+        var alternateWish = savedWish
+        alternateWish.durationSeconds = 15.9
+        check(!MusicMatching.sameRequestedRecording(savedWish, alternateWish) &&
+              !MusicMatching.sameRequestedRecording(alternateWish, savedWish),
+              "transfer coalescing rejects incompatible durations in either direction")
         check(MusicMatching.matchingTrack(for: wishes[0], in: []) == nil, "never claim an unowned song matched")
         let ambiguous = MusicTrack(title: owned.title, artist: owned.artist, album: owned.album, fileName: "2.mp3", originalFileName: "2.mp3", duration: 12)
         check(MusicMatching.matchingTrack(for: wishes[0], in: [owned, ambiguous]) == nil, "ambiguous recordings stay unmatched")

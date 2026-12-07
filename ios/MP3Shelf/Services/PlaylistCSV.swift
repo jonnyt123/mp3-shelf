@@ -201,7 +201,9 @@ enum MusicMatching {
               key(lhs.artist) == key(rhs.artist), !key(lhs.artist).isEmpty else { return false }
         switch (lhs.durationSeconds, rhs.durationSeconds) {
         case (nil, nil): return true
-        case let (a?, b?): return a.isFinite && b.isFinite && a > 0 && b > 0 && a <= 86_400 && b <= 86_400 && abs(a - b) <= 4
+        case let (a?, b?): return a <= 86_400 && b <= 86_400 &&
+            RecordingDurationPolicy.agrees(measured: a, expected: b) &&
+            RecordingDurationPolicy.agrees(measured: b, expected: a)
         default: return false
         }
     }
@@ -216,7 +218,7 @@ enum MusicMatching {
             return expected.isFinite && track.duration.isFinite &&
                 expected > 0 && expected <= 86_400 &&
                 track.duration > 0 && track.duration <= 86_400 &&
-                abs(track.duration - expected) <= 4
+                RecordingDurationPolicy.agrees(measured: track.duration, expected: expected)
         }
         return matchingTrack(for: wish, in: durationCompatible)
     }
@@ -229,7 +231,9 @@ enum MusicMatching {
         if !artist.isEmpty {
             let both = sameTitle.filter {
                 let candidate = key($0.artist)
-                return candidate == artist || (!candidate.isEmpty && (artist.contains(candidate) || candidate.contains(artist)))
+                guard !candidate.isEmpty,
+                      !["unknown", "unknownartist", "untitled", "track"].contains(candidate) else { return false }
+                return SourceAudioIdentity.conflictingField(title: nil, artist: $0.artist, requested: wish) == nil
             }
             // Don't guess if multiple recordings share this metadata.
             return both.count == 1 ? both[0] : nil
