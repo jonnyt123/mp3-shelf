@@ -63,10 +63,26 @@ enum DownloadedAudioSignature {
             bytes.count >= offset + ascii.count &&
                 Array(bytes[offset..<(offset + ascii.count)]) == ascii
         }
-        if match(0, Array("fLaC".utf8)) { return .flac }
-        if match(0, Array("RIFF".utf8)) && match(8, Array("WAVE".utf8)) { return .wav }
+        if match(0, Array("fLaC".utf8)) {
+            // STREAMINFO must be the first FLAC metadata block and is exactly
+            // 34 bytes. The marker by itself is not a complete recording.
+            guard bytes.count >= 42, fileSize > 42,
+                  bytes[4] & 0x7F == 0,
+                  bytes[5] == 0, bytes[6] == 0, bytes[7] == 34 else { return nil }
+            let rate = (Int(bytes[18]) << 12) | (Int(bytes[19]) << 4) | Int(bytes[20] >> 4)
+            guard rate > 0 else { return nil }
+            return .flac
+        }
+        if match(0, Array("RIFF".utf8)) && match(8, Array("WAVE".utf8)) {
+            let extent = bytes[4...7].reversed().reduce(Int64(0)) { ($0 << 8) | Int64($1) }
+            // The RIFF length excludes its first eight bytes.
+            return extent >= 12 && extent + 8 <= fileSize ? .wav : nil
+        }
         if match(0, Array("FORM".utf8)) &&
-            (match(8, Array("AIFF".utf8)) || match(8, Array("AIFC".utf8))) { return .aiff }
+            (match(8, Array("AIFF".utf8)) || match(8, Array("AIFC".utf8))) {
+            let extent = bytes[4...7].reduce(Int64(0)) { ($0 << 8) | Int64($1) }
+            return extent >= 12 && extent + 8 <= fileSize ? .aiff : nil
+        }
         if match(4, Array("ftyp".utf8)) {
             let size = bytes.prefix(4).reduce(UInt32(0)) { ($0 << 8) | UInt32($1) }
             if size >= 16 && Int64(size) <= fileSize { return .m4a }

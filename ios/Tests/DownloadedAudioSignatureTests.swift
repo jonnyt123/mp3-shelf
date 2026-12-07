@@ -146,9 +146,30 @@ enum DownloadedAudioSignatureTests {
         check(DownloadedAudioSignature.identify(prefix: crcFrame, fileSize: 128) == nil, "ADTS CRC frame must exceed nine-byte header")
         crcFrame[5] = 0x5F
         check(DownloadedAudioSignature.identify(prefix: crcFrame, fileSize: 128) == .aac, "ADTS CRC frame with payload remains eligible")
-        check(DownloadedAudioSignature.identify(prefix: Array("RIFF".utf8) + [0, 0, 0, 64] + Array("WAVE".utf8), fileSize: 64) == .wav, "WAV is detected")
-        check(DownloadedAudioSignature.identify(prefix: Array("FORM".utf8) + [0, 0, 0, 64] + Array("AIFC".utf8), fileSize: 64) == .aiff, "AIFF-C is detected")
-        check(DownloadedAudioSignature.identify(prefix: Array("fLaC".utf8) + Array(repeating: 0, count: 20), fileSize: 128) == .flac, "FLAC is detected")
+        let riff = Array("RIFF".utf8) + [56, 0, 0, 0] + Array("WAVE".utf8)
+        let form = Array("FORM".utf8) + [0, 0, 0, 56] + Array("AIFC".utf8)
+        check(DownloadedAudioSignature.identify(prefix: riff, fileSize: 64) == .wav, "WAV is detected")
+        check(DownloadedAudioSignature.identify(prefix: riff, fileSize: 63) == nil, "truncated WAV extent rejected")
+        check(DownloadedAudioSignature.identify(prefix: form, fileSize: 64) == .aiff, "AIFF-C is detected")
+        check(DownloadedAudioSignature.identify(prefix: form, fileSize: 63) == nil, "truncated AIFF extent rejected")
+        var streamInfo = Array("fLaC".utf8) + [0x80, 0, 0, 34] + Array(repeating: UInt8(0), count: 34)
+        streamInfo[18] = 0x0A
+        streamInfo[19] = 0xC4
+        streamInfo[20] = 0x40
+        check(DownloadedAudioSignature.identify(prefix: streamInfo, fileSize: 128) == .flac, "FLAC STREAMINFO is detected")
+        check(DownloadedAudioSignature.identify(prefix: streamInfo, fileSize: 42) == nil, "FLAC metadata alone is rejected")
+        check(DownloadedAudioSignature.identify(prefix: Array(streamInfo.prefix(41)), fileSize: 128) == nil, "short STREAMINFO rejected")
+        var badFLAC = streamInfo
+        badFLAC[7] = 33
+        check(DownloadedAudioSignature.identify(prefix: badFLAC, fileSize: 128) == nil, "incorrect STREAMINFO length rejected")
+        badFLAC = streamInfo
+        badFLAC[4] = 0x81
+        check(DownloadedAudioSignature.identify(prefix: badFLAC, fileSize: 128) == nil, "missing first STREAMINFO rejected")
+        badFLAC = streamInfo
+        badFLAC[18] = 0
+        badFLAC[19] = 0
+        badFLAC[20] = 0
+        check(DownloadedAudioSignature.identify(prefix: badFLAC, fileSize: 128) == nil, "invalid FLAC sample rate rejected")
         check(DownloadedAudioSignature.identify(prefix: Array("<html>not audio</html>".utf8), fileSize: 100) == nil, "HTML response is rejected")
         check(DownloadedAudioSignature.identify(prefix: Array("{\"error\":403}".utf8), fileSize: 100) == nil, "JSON response is rejected")
         check(DownloadedAudioSignature.identify(prefix: mp4, fileSize: 12) == nil, "Truncated audio is rejected")
