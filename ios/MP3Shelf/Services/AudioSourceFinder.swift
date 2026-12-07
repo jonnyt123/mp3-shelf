@@ -459,11 +459,32 @@ enum AudioSourceFinder {
         !value.contains("..")
     }
 
-    private static func safeMP3File(_ value: String) -> Bool {
+    /// Limit new original-format coverage to containers already supported by
+    /// the background signature detector. Unlicensed legacy MP3 behavior is
+    /// unchanged; other formats require explicit original and license evidence.
+    static func safeArchiveAudioFile(_ value: String) -> Bool {
         !value.isEmpty && value.count <= 255 &&
-        value.lowercased().hasSuffix(".mp3") &&
         !value.contains("/") && !value.contains("\\") &&
-        !value.contains("..")
+        !value.contains("..") &&
+        !value.unicodeScalars.contains(where: CharacterSet.controlCharacters.contains) &&
+        ["mp3", "m4a", "aac", "flac", "wav", "aiff", "aif"].contains(
+            (value as NSString).pathExtension.lowercased())
+    }
+
+    static func archiveOriginalFormatEligible(name: String, source: String?, license: URL?) -> Bool {
+        guard safeArchiveAudioFile(name) else { return false }
+        if (name as NSString).pathExtension.lowercased() == "mp3" { return true }
+        guard source == "original", let license,
+              license.scheme == "https",
+              ["creativecommons.org", "www.creativecommons.org"].contains(license.host?.lowercased() ?? ""),
+              license.user == nil, license.password == nil,
+              license.port == nil || license.port == 443 else { return false }
+        // A generic path on the CC website is not evidence of a license.
+        let path = license.path.lowercased()
+        return path.range(of: #"^/licenses/(by|by-sa|by-nd|by-nc|by-nc-sa|by-nc-nd)/(1\.0|2\.0|2\.5|3\.0|4\.0)/?$"#,
+                          options: .regularExpression) != nil ||
+            path.range(of: #"^/publicdomain/(zero|mark)/1\.0/?$"#,
+                       options: .regularExpression) != nil
     }
 
     /// Network permission is attached to each individual catalog request,
@@ -636,7 +657,7 @@ enum AudioSourceFinder {
     static func archiveFileCandidate(name: String, source: String?, sizeBytes: String?,
                                       itemTitle: String, itemCreator: String,
                                       audioFileCount: Int, wish: PlaylistWish) -> Bool {
-        guard safeMP3File(name), MusicMatching.key(itemCreator) == MusicMatching.key(wish.artist),
+        guard safeArchiveAudioFile(name), MusicMatching.key(itemCreator) == MusicMatching.key(wish.artist),
               !MusicMatching.key(wish.artist).isEmpty else { return false }
         if let sizeBytes {
             guard let bytes = Int64(sizeBytes), bytes > 0,
@@ -1071,9 +1092,12 @@ enum AudioSourceFinder {
         // Do not promote a single matching filename into uniqueness evidence.
         guard originals.isEmpty ||
               !eligible.contains(where: { $0.source == nil }) else { return nil }
-        // This importer supports MP3 only; another original audio format is
-        // competing evidence, not an alternative automatic download.
-        guard eligible.allSatisfy({ safeMP3File($0.name) }) else { return nil }
+        // Unsupported or insufficiently licensed originals are still competing
+        // evidence. Do not filter them out and manufacture a unique match.
+        let declaredLicense = licensedURL(metadata.licenseurl?.value)
+        guard eligible.allSatisfy({
+            archiveOriginalFormatEligible(name: $0.name, source: $0.source, license: declaredLicense)
+        }) else { return nil }
         // A second original whose filename identifies the same requested song
         // but advertises a different edition (live/remix/remaster/etc.) makes
         // the catalog item ambiguous. A matching studio file alongside a live
@@ -1125,7 +1149,7 @@ enum AudioSourceFinder {
             downloadURL: URL(string: "https://archive.org/download/")!
                 .appendingPathComponent(identifier).appendingPathComponent(file.name),
             itemURL: URL(string: "https://archive.org/details/")!.appendingPathComponent(identifier),
-            licenseURL: licensedURL(metadata.licenseurl?.value), sourceName: "Internet Archive")
+            licenseURL: declaredLicense, sourceName: "Internet Archive")
     }
 }
 

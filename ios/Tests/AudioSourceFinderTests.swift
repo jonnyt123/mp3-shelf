@@ -289,6 +289,25 @@ enum AudioSourceFinderTests {
         verify(AudioSourceFinder.archiveCandidate(missingLength, identifier: "public-recording", for: wish) == nil, "timed Archive wish requires independent runtime")
         let ambiguousArchive = try JSONDecoder().decode(AudioSourceFinder.ArchiveItem.self, from: Data(archiveJSON.replacingOccurrences(of: "}]} ", with: "}]}").replacingOccurrences(of: #""size":"8419768"}]"#, with: #""size":"8419768"},{"name":"The Song.flac","source":"original"}]"#).utf8))
         verify(AudioSourceFinder.archiveCandidate(ambiguousArchive, identifier: "public-recording", for: wish) == nil, "competing original format prevents MP3 auto-selection")
+        let cc = URL(string: "https://creativecommons.org/licenses/by/4.0/")!
+        for ext in ["m4a", "aac", "flac", "wav", "aiff", "aif"] {
+            let licensedJSON = archiveJSON.replacingOccurrences(of: "The Song.mp3", with: "The Song." + ext)
+                .replacingOccurrences(of: #""creator":"The Artist""#, with: #""creator":"The Artist","licenseurl":"https://creativecommons.org/licenses/by/4.0/""#)
+            let licensedItem = try JSONDecoder().decode(AudioSourceFinder.ArchiveItem.self, from: Data(licensedJSON.utf8))
+            verify(AudioSourceFinder.archiveCandidate(licensedItem, identifier: "licensed-recording", for: wish)?.downloadURL.pathExtension == ext,
+                   "licensed original \(ext) recording is eligible")
+            verify(!AudioSourceFinder.archiveOriginalFormatEligible(name: "The Song." + ext, source: "original", license: nil),
+                   "new original format requires explicit license evidence")
+            verify(!AudioSourceFinder.archiveOriginalFormatEligible(name: "The Song." + ext, source: "derivative", license: cc),
+                   "new format cannot authorize derivative")
+        }
+        verify(!AudioSourceFinder.archiveOriginalFormatEligible(name: "../The Song.flac", source: "original", license: cc),
+               "unsafe original filename rejected")
+        verify(!AudioSourceFinder.archiveOriginalFormatEligible(name: "The Song.ogg", source: "original", license: cc),
+               "unsupported original format remains ineligible")
+        verify(!AudioSourceFinder.archiveOriginalFormatEligible(name: "The Song.flac", source: "original",
+                license: URL(string: "https://creativecommons.org/licenses/not-a-license/")!),
+               "generic CC path is not license evidence")
         let oversizedJSON = archiveJSON.replacingOccurrences(of: "8419768", with: "104857601")
         let oversizedItem = try JSONDecoder().decode(AudioSourceFinder.ArchiveItem.self,
                                                      from: Data(oversizedJSON.utf8))
